@@ -5,6 +5,8 @@
 {"radio_clock","Radio Clock","Playback & volume","1","bool","",0,0,false,Tier::regular,"Let songs continue when you tune away or move out of range.","The clock runs even with the radio off. Pausing stops it.\n\nDoes not affect Spotify or live streams."},
 {"pause_when_unfocused","Pause when unfocused","Playback & volume","0","bool","",0,0,false,Tier::regular,"Pause Custom Radio when you switch to another app."},
 {"pause_on_calls","Pause on phone calls","Playback & volume","1","bool","",0,0,false,Tier::regular,"Pause Custom Radio and your stations during phone calls.","Turn off to keep the music playing through calls. Spotify through the game uses its call volume instead."},
+{"phone_remote","Phone remote","Controls","0","bool","",0,0,false,Tier::regular,"Control the radio from your phone's browser, on the same network.","Windows may ask whether to allow the game on your network: allow private networks only."},
+{"phone_remote_port","Phone remote port","Controls","8690","int","",1024,65535,true,Tier::ini,"The port in the phone page's address."},
 {"level_songs","Even out song volume","Playback & volume","1","bool","",0,0,false,Tier::regular,"Reduce volume differences between songs.","Applies to local, YouTube and Plex music from the next track. Spotify uses its own volume settings."},
 {"mode","Station activation mode","Playback & volume","wheel","choice","wheel|hotkey|radio_off",0,0,true,Tier::ini,"Choose Custom on the wheel, by shortcut, or when Radio Off is selected."},
 {"station_name","Station name","Wheel & appearance","Custom","text","",0,0,false,Tier::regular,"Change the name shown on the radio wheel.","Reopen the radio wheel to see the new name."},

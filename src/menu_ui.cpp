@@ -1103,6 +1103,7 @@ View Menu::view(unsigned long long now) const {
         if (auto f = field(binding ? id.substr(1) : id)) {
             v.description=f->description;
             v.note=f->note;
+            if (f->key=="phone_remote" && setting(*f)=="1" && act.phone_help) v.note=act.phone_help();
             if (effective_number(*f,setting(*f))!=setting(*f))
                 v.note+=" Your saved value is outside the range. It stays saved until you change it.";
             v.defaults="Default: "+display(*f,f->def)+".";

@@ -57,6 +57,8 @@ constexpr Placement settings_order[]={
     {"key_repeat",controls_tab,keyboard_section,"Repeat song"},
     {"key_toggle",controls_tab,keyboard_section,"Toggle Custom Radio"},
 
+    {"phone_remote",controls_tab,"Phone","Phone remote"},
+
     {"music_boost",advanced_tab,"Audio","Music boost"},
     {"level_mode",advanced_tab,"Audio","Loudness mode"},
     {"level_target",advanced_tab,"Audio","Target loudness"},
@@ -301,6 +303,8 @@ void NativePane::refresh(){
                     "\nStep: "+menu.numeric_value(*field("volume_step"))+"%");
             }else if(key=="scrub_step_seconds"){
                 paragraph(menu.binding_xbox()?"RT: Fast-forward\nLT: Rewind":"R2: Fast-forward\nL2: Rewind");
+            }else if(key=="phone_remote" && value("phone_remote")=="1" && menu.act.phone_help){
+                paragraph(menu.act.phone_help());
             }else if(enabled && key=="world_genre"){
                 paragraph("Applies the next time a station is chosen.");
             }else if(original_text){

@@ -49,6 +49,7 @@
 #include "level.hpp"
 #include "lyrics.hpp"
 #include "cover_art.hpp"
+#include "phone_remote.hpp"
 #include "wheel_hold.hpp"
 
 #include <vise_game.hpp>
@@ -153,6 +154,8 @@ struct Config {
     int  start_station = 0;
     bool pause_unfocused = false;
     bool pause_on_calls = true;    // 0: Custom and your stations keep playing through a phone call (#139)
+    bool phone_remote = false;     // the page that controls the radio from a phone (phone_remote.cpp)
+    int  phone_remote_port = 8690;
     bool exit_game_menu = false;   // optional pause action, read once on startup
     bool show_song = true;               // put the song playing on Custom in its wheel label
     bool song_lines = true;              // the wheel's own song title / artist lines for Custom
@@ -395,6 +398,12 @@ const char kDefaultIni[] =
     "; 1 = phone calls pause Custom and your stations (Spotify through the game lowers to spotify_call_volume);\n"
     "; 0 = they keep playing through the call\n"
     "pause_on_calls=1\n"
+    "; Phone remote: 1 = control the radio from your phone's browser, on the same network as this PC.\n"
+    "; The address to open and the PIN are in Custom Radio Settings, Controls. Only your home network is\n"
+    "; answered. The PIN is in phone-pin.txt: put 4 to 12 digits of your own there, or delete the file for\n"
+    "; a new one, then restart the game. Another port: phone_remote_port (1024-65535).\n"
+    "phone_remote=0\n"
+    "phone_remote_port=8690\n"
     "; wheel mode: 1 = show the song title and artist on the radio wheel's own song lines\n"
     "; (the smaller text under the station name), like the game's stations. Needs custom_text=1.\n"
     "song_lines=1\n"
@@ -815,6 +824,8 @@ Config parse_config(const std::string& text)
         const std::string v = trim(line.substr(eq + 1));
         if (parse_binding(c, k, v)) return;
         // (A chain of its own: the one below is as long as the compiler allows.)
+        if (k == "PHONE_REMOTE") c.phone_remote = atoi(v.c_str()) != 0;
+        if (k == "PHONE_REMOTE_PORT") c.phone_remote_port = bounded_setting("phone_remote_port", v, c.phone_remote_port);
         if (k == "PLACE_MUSIC") c.place_music = atoi(v.c_str()) != 0;
         else if (k == "PLACE_KEEP") c.place_keep = v;
         else if (k == "CLUB_LIGHTS") c.club_lights = atoi(v.c_str()) != 0;
@@ -3348,21 +3359,26 @@ void take_server_lists()
 }
 
 // The station playing in a group of yours: its place in g_extras[x].members, or -1 (not a group, or nothing to play).
-int group_member(int x)
+int group_member_of(int x, int source)
 {
     if (x < 0 || x >= (int)g_extras.size() || !g_xeng[x]) return -1;
     const auto& members = g_extras[x].members;
-    const int source = g_xeng[x]->station_index();
     for (int k = 0; k < (int)members.size(); ++k) if (members[k].source == source) return k;
     return -1;
 }
+int group_member(int x)
+{
+    return x >= 0 && x < (int)g_extras.size() && g_xeng[x] ? group_member_of(x, g_xeng[x]->station_index()) : -1;
+}
 
-// A group of yours tuned in your car: its next (or previous) source.
-void switch_group_source(bool next)
+// A group of yours tuned in your car: its next (or previous) source, or the one picked on the phone.
+void switch_group_source(bool next, int pick = -1)
 {
     if (g_cur_x < 0 || !g_xeng[g_cur_x]) return;
     fm::RadioEngine& e = *g_xeng[g_cur_x];
-    if (next) e.next_station(); else e.prev_station();
+    if (pick >= 0) { if (pick == e.station_index() || !e.select_station(pick)) return; }
+    else if (next) e.next_station();
+    else e.prev_station();
     resume_after_pause("switched source");
     const int i = e.station_index();
     logf("custom-radio: %s: source %d/%d: %s", g_extras[g_cur_x].name.c_str(), e.visible_pos(i) + 1, e.visible_count(),
@@ -4125,14 +4141,25 @@ void VISE_CALL on_tick(void*, double dt)
     static PlaybackGate playback_gate;
     const bool input=playback_gate.sample(playback_input_allowed(focused,g_game_paused,native),g_pad_now);
     const bool k_toggle = (g_keys.pressed(g_cfg.key_toggle, focused) || pad_combo(g_cfg.pad_toggle)) && input;
-    const bool k_next = (g_keys.pressed(g_cfg.key_next, focused) || pad_combo(g_cfg.pad_next)) && input;
-    const bool k_prev = (g_keys.pressed(g_cfg.key_prev, focused) || pad_combo(g_cfg.pad_prev)) && input;
-    const bool k_pause = (g_keys.pressed(g_cfg.key_pause, focused) || pad_pause_pressed(GetTickCount64())) && input;
-    const bool k_ntrack = (g_keys.pressed(g_cfg.key_next_track, focused) || pad_combo(g_cfg.pad_next_track)) && input;
-    const bool k_ptrack = (g_keys.pressed(g_cfg.key_prev_track, focused) || pad_combo(g_cfg.pad_prev_track)) && input;
+    // The phone's button, if one was pressed: it does what the key does, under the same rules, also while
+    // you are in another window. (Not in the pause menu: the music waits there.)
+    using Phone = fm::PhoneCommand;
+    fm::PhoneCommand remote = fm::phone_take();
+    if (g_game_paused || ((remote.kind == Phone::source || remote.kind == Phone::seek) && remote.station != g_cur_x)) remote = {};
+    const bool k_next = ((g_keys.pressed(g_cfg.key_next, focused) || pad_combo(g_cfg.pad_next)) && input) ||
+                        remote.kind == Phone::next_source;
+    const bool k_prev = ((g_keys.pressed(g_cfg.key_prev, focused) || pad_combo(g_cfg.pad_prev)) && input) ||
+                        remote.kind == Phone::prev_source;
+    const bool k_pause = ((g_keys.pressed(g_cfg.key_pause, focused) || pad_pause_pressed(GetTickCount64())) && input) ||
+                         (remote.kind == Phone::pause && (remote.value != 0) != g_user_paused);
+    const bool k_ntrack = ((g_keys.pressed(g_cfg.key_next_track, focused) || pad_combo(g_cfg.pad_next_track)) && input) ||
+                          remote.kind == Phone::next_song;
+    const bool k_ptrack = ((g_keys.pressed(g_cfg.key_prev_track, focused) || pad_combo(g_cfg.pad_prev_track)) && input) ||
+                          remote.kind == Phone::prev_song;
     const bool k_up = (g_keys.pressed(g_cfg.key_vol_up, focused) || pad_combo(g_cfg.pad_vol_up)) && input;
     const bool k_down = (g_keys.pressed(g_cfg.key_vol_down, focused) || pad_combo(g_cfg.pad_vol_down)) && input;
-    const bool k_shuffle = (g_keys.pressed(g_cfg.key_shuffle, focused) || pad_combo(g_cfg.pad_shuffle)) && input;
+    const bool k_shuffle = ((g_keys.pressed(g_cfg.key_shuffle, focused) || pad_combo(g_cfg.pad_shuffle)) && input) ||
+                           (remote.kind == Phone::shuffle && !x_here() && (remote.value != 0) != g_cfg.shuffle);
     // The anytime repeat on the wheel's hold-to-repeat button (say both on Square) must not also
     // fire on the open wheel: the press toggled it on and the hold toggled it off again, so repeat
     // never stuck on the wheel. That case is handled with the wheel holds below.
@@ -4196,15 +4223,35 @@ void VISE_CALL on_tick(void*, double dt)
     const fm::SourceOf key_source = k_next || k_prev
         ? fm::key_source(g_ctl, cur_sources, custom_selected_prev, g_engine.visible_count()) : fm::SourceOf::none;
     if (key_source == fm::SourceOf::station) switch_group_source(k_next);
+    const bool phone_source = remote.kind == Phone::source && custom_selected_prev;
+    if (phone_source && x_here()) switch_group_source(true, remote.value);
+    const bool phone_custom = phone_source && !x_here() && remote.value != g_engine.station_index() &&
+                              g_engine.select_station(remote.value);
     // (A station of your own with one source: no source switch on it.)
-    if (key_source == fm::SourceOf::custom) {
-        if (k_next) g_engine.next_station(); else g_engine.prev_station();
+    if (key_source == fm::SourceOf::custom || phone_custom) {
+        if (!phone_custom) { if (k_next) g_engine.next_station(); else g_engine.prev_station(); }
         resume_after_pause("switched source");
         announce();
         remember_source();
         g_engine.request_media();
         g_source_ms = GetTickCount64();
         if (g_cfg.now_playing) g_np.source_switched(-1, g_engine.now_playing_seq(), g_source_ms);
+    }
+
+    if (custom_selected_prev && remote.kind != Phone::none) {
+        fm::RadioEngine& e = cur_engine();
+        const int src = e.station_index();
+        if (remote.kind == Phone::repeat &&
+            (remote.value != 0) != (e.media_source(src) ? fm::spotify_state().repeat : e.repeat())) toggle_repeat("phone");
+        if (remote.kind == Phone::seek && !g_user_paused) {   // (a paused song can't be moved, as on the wheel)
+            const fm::NowPlaying np = e.now_playing();
+            if (np.len_s > 0) e.seek_by(int((std::min(double(remote.value), np.len_s) - np.pos_s) * 1000));
+        }
+        // A station of your own shuffles by itself; Custom's is the shortcut's.
+        if (remote.kind == Phone::shuffle && x_here()) {
+            e.set_source_shuffle(src, remote.value != 0);
+            logf("custom-radio: %s shuffle %s (phone)", g_extras[g_cur_x].name.c_str(), remote.value ? "on" : "off");
+        }
     }
 
     if (k_pause && custom_selected_prev) { g_user_paused = !g_user_paused; logf("custom-radio: %s", g_user_paused ? "paused" : "playing"); }
@@ -5017,6 +5064,46 @@ void VISE_CALL on_tick(void*, double dt)
         if (!session.visible)
             note((x_here() && g_cur_x >= 0 ? g_extras[g_cur_x].name : std::string("Custom Radio")) + " volume " +
                  std::to_string(g_vol_shown) + "%");
+    }
+    if (fm::phone_running()) {
+        // The level you hear: a car's own Spotify level where it has one.
+        const auto level = [&] {
+            const auto key = car_key();
+            const int v = cur_engine().volume();
+            return key.valid() ? fm::CarLevels::effective(v, car_levels.offset(key)) : v;
+        };
+        if (remote.kind == Phone::volume && remote.value != level()) {
+            g_vol_ms = GetTickCount64();
+            g_vol_shown = adjust_level(true, remote.value - level());
+        }
+        static double s_publish = 0.0;
+        if ((s_publish -= dt) <= 0.0 || remote.kind != Phone::none) {
+            s_publish = 0.25;
+            const fm::RadioEngine& e = cur_engine();
+            const fm::NowPlaying np = e.now_playing();
+            fm::PhoneState s;
+            s.here = custom_selected_prev;
+            s.game_paused = g_game_paused;
+            s.paused = g_user_paused;
+            s.source = e.station_index();
+            s.shuffle = e.source_shuffle(s.source);
+            s.repeat = e.media_source(s.source) ? fm::spotify_state().repeat : e.repeat();
+            s.station = g_cur_x;
+            s.volume = level();
+            s.pos_s = np.pos_s;
+            s.len_s = np.len_s;
+            s.name = x_here() ? g_extras[g_cur_x].name : g_cfg.station_name.empty() ? std::string("Custom") : g_cfg.station_name;
+            if (s.here) {
+                s.title = np.title.empty() ? np.text : np.title;
+                s.artist = np.artist;
+            }
+            for (int i = 0; i < (int)e.station_count(); ++i) {
+                if (e.station_off(i)) continue;
+                const int m = x_here() ? group_member_of(g_cur_x, i) : -1;
+                s.sources.emplace_back(i, m >= 0 ? g_extras[g_cur_x].members[m].name : narrow(e.station_name(i)));
+            }
+            fm::phone_publish(std::move(s));
+        }
     }
     if (g_song_state == 0 && g_cfg.wheel_mode &&
         (g_cfg.lyrics || g_cfg.song_bar || g_cfg.wheel_volume || g_cfg.show_controls || g_cfg.now_playing)) {
@@ -6074,6 +6161,7 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info)
     fm::overlay_set_frame_hook(&pause_menu_frame);   // the settings page while no script ticks come (#70)
     if (api.register_tick(&on_tick, nullptr, &g_tick) == VISE_OK) {
         g_tick_registered = true;
+        if (g_cfg.phone_remote) fm::phone_start(&logf, g_dir, g_cfg.phone_remote_port);
         // custom_text=0 leaves the game's text lookup alone entirely, so translation mods keep it (#121).
         if (g_cfg.wheel_mode && g_cfg.custom_text) fm::text_hook_install(&logf,kTemplateLabel);
         fm::pause_row::install(&logf,g_menu.act,host);
@@ -6096,6 +6184,7 @@ VISE_PLUGIN_SHUTDOWN(const vise_host_api_v1* host)
     fm::radio_volume_set(1.0f);
     g_game_vol_applied = -1;
     g_tick_registered = false;
+    fm::phone_stop();
     native_panel.close();
     volume_saves.flush(GetTickCount64(),true);
     fm::pause_row::shutdown();
