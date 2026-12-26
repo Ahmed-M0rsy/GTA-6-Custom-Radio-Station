@@ -1,5 +1,69 @@
 #include "../src/radio_hud.hpp"
 #include "../src/menu_shared_pause.hpp"
+// The compatibility panel's tab list, used with the mouse as in the game. Its open list is a window of its own, not
+// a child of the panel: its clicks must be read too.
+static int check_shared_tabs(const fm::menu::Actions& actions) {
+    using Panel=fm::pause_row::SharedPause;
+    HWND game=CreateWindowExW(WS_EX_NOACTIVATE,L"STATIC",L"Test only",WS_POPUP|WS_VISIBLE,0,0,800,600,
+        nullptr,nullptr,GetModuleHandleW(nullptr),nullptr);
+    REQUIRE(game);
+    fm::menu::NativePane model;
+    Panel panel;
+    // The game's side: its window's messages and its script tick.
+    const auto until=[&](auto done){
+        for(const auto end=GetTickCount64()+4000;GetTickCount64()<end;Sleep(10)){
+            MSG msg{};
+            while(PeekMessageW(&msg,nullptr,0,0,PM_REMOVE))DispatchMessageW(&msg);
+            panel.tick(model,actions,true,true,game);
+            if(done())return true;
+        }
+        return false;
+    };
+    HWND window=nullptr;
+    REQUIRE(until([&]{return (window=FindWindowW(L"GTA6CR_SharedPause",nullptr))!=nullptr && IsWindowVisible(window);}));
+    HWND tabs=GetDlgItem(window,Panel::tab);
+    PostMessageW(window,WM_COMMAND,Panel::launch,LPARAM(GetDlgItem(window,Panel::launch)));
+    REQUIRE(until([&]{return panel.open && IsWindowVisible(tabs);}));
+    for(int wanted:{5,1}){
+        PostMessageW(tabs,CB_SHOWDROPDOWN,TRUE,0);
+        const auto dropped=[&]{return SendMessageW(tabs,CB_GETDROPPEDSTATE,0,0)!=0;};
+        REQUIRE(until(dropped));
+        COMBOBOXINFO info{sizeof info};
+        REQUIRE(GetComboBoxInfo(tabs,&info) && info.hwndList);
+        // A page that is refreshed meanwhile leaves the open list alone.
+        PostMessageW(tabs,CB_SETCURSEL,3,0);
+        REQUIRE(until([&]{return SendMessageW(tabs,CB_GETCURSEL,0,0)==3;}));
+        panel.refresh=true;
+        const auto later=GetTickCount64()+200;
+        REQUIRE(until([&]{return GetTickCount64()>later;}));
+        REQUIRE(dropped() && SendMessageW(tabs,CB_GETCURSEL,0,0)==3);
+        const LPARAM at=MAKELPARAM(20,wanted*SendMessageW(tabs,CB_GETITEMHEIGHT,0,0)+4);
+        PostMessageW(info.hwndList,WM_MOUSEMOVE,0,at);
+        PostMessageW(info.hwndList,WM_LBUTTONDOWN,MK_LBUTTON,at);
+        PostMessageW(info.hwndList,WM_LBUTTONUP,0,at);
+        REQUIRE(until([&]{return panel.category==unsigned(wanted) && !dropped();}));
+        REQUIRE(until([&]{return SendMessageW(tabs,CB_GETCURSEL,0,0)==wanted;}));
+    }
+    // Whatever way the list closes, the page is the one it shows.
+    PostMessageW(tabs,CB_SHOWDROPDOWN,TRUE,0);
+    PostMessageW(tabs,CB_SETCURSEL,4,0);
+    REQUIRE(until([&]{return SendMessageW(tabs,CB_GETCURSEL,0,0)==4;}));
+    PostMessageW(tabs,CB_SHOWDROPDOWN,FALSE,0);
+    REQUIRE(until([&]{return SendMessageW(tabs,CB_GETCURSEL,0,0)==int(panel.category);}));
+    // stop() waits for the panel's thread, which needs the game window's thread: keep pumping, as the game does.
+    std::atomic<bool> stopped{false};
+    std::thread stopping([&]{panel.stop();stopped=true;});
+    while(!stopped){
+        MSG msg{};
+        while(PeekMessageW(&msg,nullptr,0,0,PM_REMOVE))DispatchMessageW(&msg);
+        Sleep(10);
+    }
+    stopping.join();
+    model.close();
+    DestroyWindow(game);
+    std::cout<<"PASS shared pause: a tab picked with the mouse opens, and a refresh leaves the open list alone.\n";
+    return 0;
+}
 // The Stations page: the list with group headings, the restart line, a station's page, the world page and Advanced's Groups.
 static int check_stations_page(fm::menu::Actions a,std::map<std::string,std::string>& data){
     using namespace fm::menu;
@@ -246,6 +310,7 @@ static int check_native_radio(bool stations_only=false){
         view.close();
         std::cout<<"PASS shared pause: library, stale command, back; integrated radio off guard.\n";
     }
+    if(!stations_only)REQUIRE(check_shared_tabs(a)==0);
     // A run of its own: its Advanced tab has a group, and the game keeps a tab's own rows as first published.
     if(stations_only)return check_stations_page(a,data);
     NativePane n;
