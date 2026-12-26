@@ -1311,6 +1311,17 @@ fn after_providers(settings: u32, provider: Option<u32>) -> u32 {
 #[cfg(not(test))]
 unsafe extern "C" {
     fn cr_vise_route(entry: *const u8) -> usize;
+    fn cr_entry_owner(name: *const std::ffi::c_char, entry: *const u8, expected: *const u8, len: usize);
+}
+/// Names in radio.log who changed a function the settings page needs.
+fn report_owner(name: &str, entry: usize, expected: &[u8]) {
+    #[cfg(not(test))]
+    if let Ok(name) = std::ffi::CString::new(name) {
+        // SAFETY: `entry` is code of the mapped executable, as long as `expected`.
+        unsafe { cr_entry_owner(name.as_ptr(), entry as *const u8, expected.as_ptr(), expected.len()) }
+    }
+    #[cfg(test)]
+    let _ = (name, entry, expected);
 }
 fn verified_route(entry: &[u8]) -> usize {
     if entry.len() != 16 {
@@ -1449,6 +1460,7 @@ pub fn install(base: usize, have_dictionary: bool, use_api: bool) {
     // when VISE offers command callbacks. Keep every widget check intact.
     let screen_detours = &screen_detours[usize::from(use_api)..];
     let mut via_vise = None;
+    let mut taken = false;
     for &(name, rva, expected, _, _) in screen_detours {
         // SAFETY: the executable is mapped at `base`; reading its code bytes.
         let actual =
@@ -1458,12 +1470,16 @@ pub fn install(base: usize, have_dictionary: bool, use_api: bool) {
                 via_vise = Some(route);
                 continue;
             }
-            SHARED_UI.store(true, Ordering::Release);
             crate::log(&format!(
                 "pause entries: {name} entry bytes differ; nothing installed"
             ));
-            return;
+            report_owner(name, base + rva, expected);
+            taken = true;
         }
+    }
+    if taken {
+        SHARED_UI.store(true, Ordering::Release);
+        return;
     }
     // SAFETY: the slot lies inside the mapped executable.
     let exit_slot = unsafe { crate::host::read_slot(base + ns::SLOT_SETTINGS_APP_EXIT as usize) };
