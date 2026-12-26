@@ -74,7 +74,7 @@ bool enable_direct(DirectHook& h){
     h.on=true;
     return true;
 }
-bool ready=false, shared=false, via_vise=false;
+bool ready=false, shared=false, via_vise=false, on_runner=false;
 SharedPause companion;
 api15::PausePage official, exit_page;
 std::atomic<bool> exit_selected{false}, exit_prompt{false};
@@ -133,6 +133,9 @@ extern "C" uintptr_t cr_vise_route(const unsigned char* entry) noexcept {
 extern "C" void cr_entry_owner(const char* name,const uint8_t* entry,const uint8_t* expected,size_t len) {
     if(auto fn=report.load())fn("native radio: %s %s",name,entry_owner(entry,expected,len).c_str());
 }
+extern "C" bool cr_runner_hook(const uint8_t* entry,const uint8_t* expected,size_t len) {
+    return on_runner=runner_hook(entry,expected,len);
+}
 // Only the prevalidated native Settings callbacks are registered.
 // Defer activation until all of them and the sidebar are ready.
 extern "C" uintptr_t cr_prepare(uintptr_t target,uintptr_t hook,const uint8_t* entry,size_t entry_len){
@@ -182,6 +185,7 @@ void shutdown(){
     ready=false;
     shared=false;
     via_vise=false;
+    on_runner=false;
     exit_prompt=false;
     exit_selected=false;
     cr_set_exit_sidebar(false);
@@ -231,12 +235,12 @@ void install(LogFn log,const menu::Actions& actions,const vise_host_api_v1* host
     for(unsigned i=0;ok && i<count;++i)
         ok=direct[i].target ? enable_direct(direct[i]) : MH_QueueEnableHook(callbacks[i])==MH_OK;
     if(!ok || MH_ApplyQueued()!=MH_OK){
-        const bool use_panel=via_vise || use_api;
+        const bool use_panel=via_vise || use_api || on_runner;
         cr_log("game UI check or registration failed; original Settings unchanged");
         shutdown();
         if(use_panel){
             shared=true;
-            log("native radio: VISE sharing unavailable; using the pause-only compatibility panel.");
+            log("native radio: sharing unavailable; using the pause-only compatibility panel.");
         }
         return;
     }
@@ -259,6 +263,7 @@ void install(LogFn log,const menu::Actions& actions,const vise_host_api_v1* host
         log("native radio: deferring VISE pause entry until first script tick");
     }
     ready=true;
+    if(on_runner)log("native radio: working on top of the runner's own Settings rows (larp_hal.dll)");
     if(via_vise)log("native radio: sharing pause commands with VISE (verified UI handler)");
     log("native radio: registered Settings callbacks, %zu rows",model.items().size());
 }

@@ -1,5 +1,46 @@
 #include "../src/radio_hud.hpp"
 #include "../src/menu_shared_pause.hpp"
+#include <MinHook.h>
+// Our hook in front of the runner's own (LarpMoreBetter's larp_hal.dll on the Settings rows): both run, the game's
+// function too, and taking ours out leaves the runner's as it was.
+static int (*g_rows_runner)(int)=nullptr;
+static int (*g_rows_radio)(int)=nullptr;
+static int rows_runner(int x){return g_rows_runner(x)*10;}
+static int rows_radio(int x){return x<0?-1:g_rows_radio(x)+3;}
+static int check_runner_rows() {
+    // The entry of the game's function, then "return x+1" and its way out.
+    constexpr unsigned char game[]={0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x56,0x57,0x55,0x53,0x48,0x81,0xec,0xb8,1,0,0,
+        0x8d,0x41,0x01, 0x48,0x81,0xc4,0xb8,1,0,0,0x5b,0x5d,0x5f,0x5e,0x41,0x5c,0x41,0x5d,0x41,0x5e,0x41,0x5f,0xc3};
+    constexpr unsigned char jump[]={0xff,0x25,0,0,0,0};
+    auto* page=static_cast<unsigned char*>(VirtualAlloc(nullptr,0x3000,MEM_COMMIT|MEM_RESERVE,PAGE_EXECUTE_READWRITE));
+    REQUIRE(page);
+    const auto fn=reinterpret_cast<int(*)(int)>(page);
+    std::memcpy(page,game,sizeof game);
+    REQUIRE(fn(4)==5);
+    // The runner's hook: a near jump over 5 bytes, its stub, and its copy of the first three instructions.
+    const auto far_jump=[&](unsigned char* at,uintptr_t to){std::memcpy(at,jump,6);std::memcpy(at+6,&to,8);};
+    far_jump(page+0x1000,reinterpret_cast<uintptr_t>(&rows_runner));
+    std::memcpy(page+0x2000,game,6);
+    far_jump(page+0x2006,reinterpret_cast<uintptr_t>(page+6));
+    g_rows_runner=reinterpret_cast<int(*)(int)>(page+0x2000);
+    page[0]=0xe9;
+    const int32_t near_by=0x1000-5;
+    std::memcpy(page+1,&near_by,4);
+    unsigned char hooked[sizeof game];
+    std::memcpy(hooked,page,sizeof hooked);
+    REQUIRE(fn(4)==50);
+    const auto init=MH_Initialize();
+    REQUIRE(init==MH_OK || init==MH_ERROR_ALREADY_INITIALIZED);
+    REQUIRE(MH_CreateHook(page,reinterpret_cast<void*>(&rows_radio),reinterpret_cast<void**>(&g_rows_radio))==MH_OK);
+    REQUIRE(MH_EnableHook(page)==MH_OK);
+    REQUIRE(fn(4)==53 && fn(-5)==-1 && g_rows_radio(4)==50);
+    REQUIRE(std::memcmp(page+5,game+5,sizeof game-5)==0);   // (the runner's copy comes back right behind the jump)
+    REQUIRE(MH_RemoveHook(page)==MH_OK);
+    REQUIRE(std::memcmp(page,hooked,sizeof hooked)==0 && fn(4)==50);
+    VirtualFree(page,0,MEM_RELEASE);
+    std::cout<<"PASS runner's Settings rows: the radio's hook goes in front, and comes out without a trace.\n";
+    return 0;
+}
 // The compatibility panel's tab list, used with the mouse as in the game. Its open list is a window of its own, not
 // a child of the panel: its clicks must be read too.
 static int check_shared_tabs(const fm::menu::Actions& actions) {
@@ -310,7 +351,7 @@ static int check_native_radio(bool stations_only=false){
         view.close();
         std::cout<<"PASS shared pause: library, stale command, back; integrated radio off guard.\n";
     }
-    if(!stations_only)REQUIRE(check_shared_tabs(a)==0);
+    if(!stations_only)REQUIRE(check_runner_rows()==0 && check_shared_tabs(a)==0);
     // A run of its own: its Advanced tab has a group, and the game keeps a tab's own rows as first published.
     if(stations_only)return check_stations_page(a,data);
     NativePane n;

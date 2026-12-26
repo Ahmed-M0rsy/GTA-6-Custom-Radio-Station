@@ -5,6 +5,9 @@ screen, focus, layout, animations, Back, scrolling and device prompts.
 The ordinary Settings row still leads to the game's preferences.
 
 If another settings provider owns the same screen, the radio leaves it alone.
+(LarpMoreBetter hooks the Settings rows itself, in `larp_hal.dll`. The radio
+puts its page in front of that one and passes every other page on.) In
+`radio.log`, `native radio: settings rows now ...` names who changed the game's function.
 With only a label conflict it can still use the native page. When the page
 itself is occupied, **pause the game and click Custom Radio Settings at
 the lower left**. This compatibility panel uses Windows controls and the

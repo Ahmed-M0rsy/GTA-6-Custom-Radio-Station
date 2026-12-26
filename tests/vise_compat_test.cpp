@@ -130,12 +130,18 @@ int owner(){
     std::memcpy(page+0x1000,abs,6);
     std::memcpy(page+0x1006,&fn,8);
     REQUIRE(has("now E9 FB 0F 00 00 55 41") && has("a jump to gta6cr_vise_compat.exe+") && has("the rest is the game's own"));
+    // The runner's hook: its module, its shape, the game's code behind it.
+    using fm::pause_row::runner_hook;
+    const auto self=L"GTA6CR_vise_compat.exe";
+    REQUIRE(runner_hook(page,game,sizeof game,self));
+    REQUIRE(!runner_hook(page,game,sizeof game));                     // another module
+    REQUIRE(!runner_hook(game,game,sizeof game,self));                // not hooked at all
     page[18]=1;
-    REQUIRE(has("the rest differs too"));
+    REQUIRE(has("the rest differs too") && !runner_hook(page,game,sizeof game,self));
     // A stub of the hooker's own, with no module.
     near_jump();
     page[0x1000]=0xc3;
-    REQUIRE(has("outside any module"));
+    REQUIRE(has("outside any module") && !runner_hook(page,game,sizeof game,self));
     // Straight to the module, both ways.
     std::memcpy(page,game,sizeof game);
     std::memcpy(page,abs,6);

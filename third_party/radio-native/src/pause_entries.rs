@@ -1312,6 +1312,18 @@ fn after_providers(settings: u32, provider: Option<u32>) -> u32 {
 unsafe extern "C" {
     fn cr_vise_route(entry: *const u8) -> usize;
     fn cr_entry_owner(name: *const std::ffi::c_char, entry: *const u8, expected: *const u8, len: usize);
+    fn cr_runner_hook(entry: *const u8, expected: *const u8, len: usize) -> bool;
+}
+/// The runner's own hook on the Settings rows, the one change of that function ours can go in front of.
+fn runner_rows(rva: usize, entry: &[u8], expected: &[u8]) -> bool {
+    if rva != crate::native_screen::RVA_FILL_ROWS || entry.len() != expected.len() {
+        return false;
+    }
+    #[cfg(not(test))]
+    // SAFETY: both are as long as `expected`; `entry` is code of the mapped executable.
+    unsafe { cr_runner_hook(entry.as_ptr(), expected.as_ptr(), expected.len()) }
+    #[cfg(test)]
+    false
 }
 /// Names in radio.log who changed a function the settings page needs.
 fn report_owner(name: &str, entry: usize, expected: &[u8]) {
@@ -1468,6 +1480,9 @@ pub fn install(base: usize, have_dictionary: bool, use_api: bool) {
         if actual != expected {
             if let Some(route) = shared_route(rva, actual, verified_route) {
                 via_vise = Some(route);
+                continue;
+            }
+            if runner_rows(rva, actual, expected) {
                 continue;
             }
             crate::log(&format!(
