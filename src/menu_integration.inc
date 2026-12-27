@@ -63,6 +63,10 @@ static void apply_live_option(const fm::menu::Field& f) {
     }
     if (f.key=="place_music" || f.key=="place_keep")
         fm::world_mix_set_place_music(&logf,g_game_sound && g_cfg.wheel_mode && g_cfg.place_music,g_cfg.place_keep);
+    if (f.key=="phone_remote") {
+        if (g_cfg.phone_remote) fm::phone_start(&logf,g_dir,g_cfg.phone_remote_port);
+        else fm::phone_stop();
+    }
     if (f.key=="club_lights") fm::real_station_set_beat(g_cfg.club_lights);
     if (f.key=="auxvi_panel") g_panel_check = true;   // started / stopped on the next game tick (library_tick)
     if ((f.key=="station_name" || f.key=="song_lines") && g_cfg.wheel_mode && g_cfg.custom_text && fm::text_hook_ready()) {
@@ -356,6 +360,7 @@ void setup_radio_menu() {
         return xbox<0 ? pad_name(parse_pad(value)) : pad_name(parse_pad(value),xbox==1);
     };
     a.paste = clipboard_text;
+    a.phone_help = fm::phone_help;
     a.local_files=[] {return menu_local_files(g_dir);};
     a.stations=[] {return menu_stations();};
     a.stations_info=[] {return menu_stations_info();};

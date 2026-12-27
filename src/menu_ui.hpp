@@ -52,6 +52,7 @@ struct Actions {
     std::function<bool()> spotify_capture_failed, apple_capture_failed, xbox_prompts;
     // A pad binding's button names. xbox: 1 = Xbox names, 0 = PlayStation, -1 = the controller in use.
     std::function<std::string(const std::string &, int xbox)> pad_label;
+    std::function<std::string()> phone_help;   // Phone remote: the address and the PIN, or what is wrong; empty = off
     // Only called after explicit confirmation. Empty means the request was accepted.
     std::function<std::string()> request_exit_game;
 };

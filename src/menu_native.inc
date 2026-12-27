@@ -57,6 +57,8 @@ constexpr Placement settings_order[]={
     {"key_repeat",controls_tab,keyboard_section,"Repeat song"},
     {"key_toggle",controls_tab,keyboard_section,"Toggle Custom Radio"},
 
+    {"phone_remote",controls_tab,"Phone","Phone remote"},
+
     {"music_boost",advanced_tab,"Audio","Music boost"},
     {"level_mode",advanced_tab,"Audio","Loudness mode"},
     {"level_target",advanced_tab,"Audio","Target loudness"},
@@ -300,7 +302,8 @@ void NativePane::refresh(){
                 if(!text.empty())help+="\n\n"+text;
             };
             const bool original_text=(key=="station_name" || key=="song_lines") && value("custom_text")=="0";
-            if(enabled && !original_text)paragraph(i18n::field_note(f->key, f->note));
+            const bool phone_on=key=="phone_remote" && value("phone_remote")=="1" && menu.act.phone_help;
+            if(enabled && !original_text && !phone_on)paragraph(i18n::field_note(f->key, f->note));   // (on: the address and PIN instead, so all of it fits)
             if(key=="wheel_volume"){
                 paragraph(i18n::trf("help.wheel_volume", "Volume up: {0}\nVolume down: {1}\nStep: {2}%",
                     {button("pad_wheel_vol_up"), button("pad_wheel_vol_down"), menu.numeric_value(*field("volume_step"))}));
@@ -308,6 +311,8 @@ void NativePane::refresh(){
                 paragraph(menu.binding_xbox()
                     ? i18n::tr("help.scrub_xbox", "RT: Fast-forward\nLT: Rewind")
                     : i18n::tr("help.scrub_ps", "R2: Fast-forward\nL2: Rewind"));
+            }else if(phone_on){
+                paragraph(menu.act.phone_help());
             }else if(enabled && key=="world_genre"){
                 paragraph(i18n::tr("help.next_station_choice", "Applies the next time a station is chosen."));
             }else if(original_text){

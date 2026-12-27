@@ -202,9 +202,9 @@ private:
         }
         RECT rc{};GetClientRect(game,&rc);
         POINT p{};ClientToScreen(game,&p);
-        int x=full?(rc.right-640)/2:20,y=full?(rc.bottom-448)/2:rc.bottom-82;
+        int x=full?(rc.right-640)/2:20,y=full?(rc.bottom-504)/2:rc.bottom-82;
         const int left=p.x+std::max(0,x),top=p.y+std::max(0,y);
-        const int width=full?640:224,height=full?448:42;
+        const int width=full?640:224,height=full?504:42;
         RECT before{};GetWindowRect(panel,&before);
         if(!IsWindowVisible(panel) || before.left!=left || before.top!=top ||
            before.right-left!=width || before.bottom-top!=height)
@@ -251,8 +251,8 @@ private:
         for(size_t i=0;i<std::size(menu::stock::tabs);++i)
             SendMessageW(tabs,CB_ADDSTRING,0,LPARAM(wide(fm::i18n::tab_title(i)).c_str()));
         list=add(40,L"LISTBOX",L"",LBS_NOTIFY|LBS_NOINTEGRALHEIGHT|WS_VSCROLL|WS_BORDER|WS_TABSTOP,12,46,612,212);
-        description=add(41,L"STATIC",L"",SS_NOPREFIX,14,268,608,119);
-        auto button=[&](int id,const wchar_t* text,int x,int w){add(id,L"BUTTON",text,WS_TABSTOP,x,397,w,34);};
+        description=add(41,L"STATIC",L"",SS_NOPREFIX,14,268,608,175);
+        auto button=[&](int id,const wchar_t* text,int x,int w){add(id,L"BUTTON",text,WS_TABSTOP,x,453,w,34);};
         const std::wstring sel=wide(i18n::tr("common.select","Select"));
         const std::wstring rst=wide(i18n::tr("common.restore_default","Restore default"));
         const std::wstring rst_tab=wide(i18n::tr("common.restore_tab","Restore tab"));
