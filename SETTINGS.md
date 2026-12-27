@@ -185,6 +185,8 @@ If the game is set to open the radio wheel with a single **press** of D-pad Left
 | `key_scrub_back` | Settings | `U` | Hold to seek backward in one-second steps with the Custom radio wheel or speaker screen open. |
 | `key_shuffle` | Settings | Unassigned | Temporarily toggles shuffle; asks Spotify to change shuffle if selected. |
 | `key_repeat` | Advanced | Unassigned | Repeats the song playing, or stops repeating it. The Keyboard and Automatic presets set it to `[`; the Xbox and PlayStation presets leave it unassigned. |
+| `phone_remote` | Settings | `0` | `1` = control the radio from your phone's browser, on the same network. The address and the PIN are in this setting's help. The PIN is kept in `phone-pin.txt`. See [Phone remote](README.md#phone-remote). |
+| `phone_remote_port` | INI only | `8690` | The port in the phone page's address (1024–65535). Takes effect the next time the game starts. |
 | `wheel_volume` | Settings | `1` | Use the volume buttons on the car wheel or a supported speaker screen. Custom and built-in stations have separate levels. Both levels save automatically and persist after restart. The optional anytime shortcuts are independent. |
 | `button_names` | Settings | `auto` | Controls labels in Settings, the radio wheel and supported speaker screens. Automatic follows the controller you pressed last and switches as soon as you use the other one; forcing a style does not change bindings. |
 | `pad_wheel_vol_up` | Settings | `Y` | Raises the current station's volume on the wheel or a supported speaker screen. |

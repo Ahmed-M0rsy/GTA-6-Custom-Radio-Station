@@ -140,6 +140,40 @@ static int check_volume_saves(const fs::path& root) {
     std::cout<<"PASS volume persistence: hold debounce, independent groups, restart readback, menu flush, manual override, conflict protection, retry and shutdown flush.\n";
     return 0;
 }
+// The Phone remote switch in the pause menu starts and stops the server (phone_remote_test.cpp asks the server itself).
+static int check_phone_remote(const fs::path& root) {
+    REQUIRE(!parse_config("").phone_remote && !parse_config(kDefaultIni).phone_remote);
+    REQUIRE(parse_config("phone_remote=1\nphone_remote_port=9001\n").phone_remote_port==9001);
+    REQUIRE(parse_config("phone_remote_port=80\n").phone_remote_port==1024);
+    REQUIRE(parse_config("phone_remote_port=x\n").phone_remote_port==8690);
+    REQUIRE(!fs::exists(root));
+    fs::create_directories(root);
+    g_dir=root.wstring();
+    put(root/L"radio.ini","phone_remote=0\nphone_remote_port=18695\n");
+    g_cfg=load_config((root/L"radio.ini").wstring());
+    setup_radio_menu();
+    fm::menu::NativePane pane;
+    pane.open(g_menu.act);
+    pane.tab(5);   // Controls
+    const auto row=[&]() -> int {
+        for(int i=0;i<int(pane.items().size());++i)if(pane.items()[i].id=="phone_remote")return i;
+        return -1;
+    };
+    REQUIRE(row()>=0 && pane.items()[row()].tab=="CONTROLS" && pane.items()[row()].current==0);
+    REQUIRE(pane.items()[row()].help.find("PIN")==std::string::npos && !fs::exists(root/L"phone-pin.txt"));
+    REQUIRE(pane.apply(row(),1,pane.items()[row()].token));
+    pane.update(GetTickCount64());
+    REQUIRE(g_cfg.phone_remote && fm::phone_running() && load_config((root/L"radio.ini").wstring()).phone_remote);
+    REQUIRE(pane.items()[row()].current==1);
+    REQUIRE(pane.items()[row()].help.find("PIN: "+get(root/L"phone-pin.txt"))!=std::string::npos);
+    REQUIRE(pane.apply(row(),0,pane.items()[row()].token));
+    pane.update(GetTickCount64());
+    REQUIRE(!g_cfg.phone_remote && !fm::phone_running());
+    REQUIRE(pane.items()[row()].help.find("PIN")==std::string::npos);
+    pane.close();
+    std::cout<<"PASS phone remote: off by default, the menu's switch starts and stops it and shows the PIN.\n";
+    return 0;
+}
 static int check_default_logo(const fs::path& png) {
     std::string error;
     const auto bundled=fm::custom_logo_encode(L"",error);
@@ -180,6 +214,7 @@ int wmain(int argc, wchar_t **argv) {
     if(argc==3 && std::wstring(argv[1])==L"--check-blockers")return check_blockers(argv[2]);
     if(argc==3 && std::wstring(argv[1])==L"--check-logo")return check_default_logo(argv[2]);
     if(argc==3 && std::wstring(argv[1])==L"--check-volume")return check_volume_saves(argv[2]);
+    if(argc==3 && std::wstring(argv[1])==L"--check-phone")return check_phone_remote(argv[2]);
     if((argc==2 && std::wstring(argv[1])==L"--check-native") ||
        (argc==3 && std::wstring(argv[1])==L"--check-pause"))return check_native_radio();
     if(argc==2 && std::wstring(argv[1])==L"--check-stations")return check_native_radio(true);

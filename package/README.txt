@@ -327,6 +327,15 @@ with headphones or at a speaker. While a preset is set, the menu shows its
 bindings greyed out; choose Custom to change them. Shuffle and Custom on/off
 stay editable under every preset.
 
+PHONE REMOTE
+------------
+
+Control the radio from your phone's browser, with the phone on the same network
+as this PC. Turn on Controls > Phone remote, then open the address shown in that
+setting's help on your phone and type the PIN. If Windows asks, allow the game
+on private networks only. The PIN is in phone-pin.txt in the radio folder: put 4
+to 12 digits of your own there, or delete the file for a new one, then restart.
+
 IN-GAME SETTINGS
 ----------------
 

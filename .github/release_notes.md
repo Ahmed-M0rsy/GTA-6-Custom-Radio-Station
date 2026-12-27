@@ -1,6 +1,25 @@
 GTA6 Custom Radio adds your own **Custom** station to GTA VI's radio wheel (PC, game version 1.0.2.1, VISE).
 Play your own music (MP3, FLAC, WAV, OGG, MP4 / M4A / AAC, WMA), YouTube / YouTube Music playlists, SoundCloud links, your Plex or Subsonic server, Spotify, Apple Music or TIDAL on it.
 
+### New in 2.1.0
+
+**Control the radio from your phone, and the settings page on LarpMoreBetter.** Built for VISE 0.9.10; also tried in the game on VISE 1.0.1.
+
+**New**
+
+- **Phone remote** (Controls, `phone_remote`, off by default). A page in your phone's browser shows the song playing, with next, previous, play / pause, seek, shuffle, repeat, volume and your music sources. Nothing to install on the phone. The address and a PIN are in the setting's help; it only answers devices on your home network. See [Phone remote](https://github.com/Ahmed-M0rsy/GTA-6-Custom-Radio-Station/blob/v2.1.0/README.md#phone-remote).
+- **radio.log names who changed a game function** the settings page needs.
+
+**Fixes**
+
+- **LarpMoreBetter: Custom Radio Settings opens as the game's own page again.** The runner changes the Settings page itself, so the radio showed its small Windows panel instead. Both now work together.
+- **The small settings panel's tab list didn't react to the mouse.** It does now, and the panel is a little taller.
+
+**Installing or updating:** Close the game, download **`GTA6-Custom-Radio.zip`** below, extract the whole ZIP and run `Install-GTA6-Custom-Radio.cmd` **from the extracted folder**. (The installer on its own downloads the original project's newest version, without these changes.) Choose **[1] Install / Update**, then **[2] Custom Radio only** at the VISE prompt if you already have VISE. Your music, settings and links stay in place.
+
+<details>
+<summary>Previous release (2.0.4)</summary>
+
 ### New in 2.0.4
 
 **Hotfix for YouTube on Linux / Proton.** Built for VISE 0.9.10, the newest.
@@ -10,6 +29,8 @@ Play your own music (MP3, FLAC, WAV, OGG, MP4 / M4A / AAC, WMA), YouTube / YouTu
 - **YouTube links still failed under Wine / Proton** with "Security validation failure: unexpected name of application's home directory". yt-dlp's usual exe can't unpack itself there, so on Linux the mod now downloads yt-dlp's ready-unpacked Windows build instead, and renews it every week. Issue #147, reported by Error-Cezar.
 
 **Updating:** Close the game and run this release's installer (just `Install-GTA6-Custom-Radio.cmd` is enough: it downloads the newest version). Choose **[1] Install / Update**, then **[2] Custom Radio only** at the VISE prompt if you already have VISE 0.9.10. Your music, settings and links stay in place. [Installation guide](https://github.com/kunaiss/GTA-6-Custom-Radio-Station/blob/v2.0.4/README.md#install-or-update)
+
+</details>
 
 <details>
 <summary>Previous release (2.0.3)</summary>
