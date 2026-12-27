@@ -2,7 +2,7 @@ name: build
 
 on:
   push:
-    branches: [main, dev, claude/great-brown-64p6mn]
+    branches: [main, dev]
   pull_request:
   workflow_dispatch:
 
