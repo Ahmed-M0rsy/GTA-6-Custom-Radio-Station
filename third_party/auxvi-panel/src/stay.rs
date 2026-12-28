@@ -36,6 +36,9 @@ const PANELS: u16 = hold::UP | hold::DOWN | hold::RIGHT | hold::A | hold::B | ho
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Did {
     Move(Way),
+    /// A direction kept down moving on by itself. Not along the row of pages, nor from it to what is playing: a held
+    /// stick ran past the page you wanted, or out of the row.
+    Repeat(Way),
     Take,
     Back,
     /// B kept down: out of the panel.
@@ -91,7 +94,7 @@ impl Pad {
         if let Some((way, at)) = self.repeat
             && now >= at
         {
-            did.push(Did::Move(way));
+            did.push(Did::Repeat(way));
             self.repeat = Some((way, now + REPEAT_EVERY));
         }
         match self.held {
@@ -291,6 +294,11 @@ impl Stay {
             match did {
                 Did::Move(way) => {
                     browser.step(way, library);
+                }
+                Did::Repeat(way) => {
+                    if !matches!(browser.stop(), crate::browse::Stop::Tab | crate::browse::Stop::Now) {
+                        browser.step(way, library);
+                    }
                 }
                 Did::Take => match browser.take(library) {
                     Asked::Nothing => {}

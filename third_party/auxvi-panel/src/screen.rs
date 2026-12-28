@@ -170,6 +170,9 @@ pub struct Screen {
     painted_for: String,
     covers_seen: u32,
     covers_at: Instant,
+    /// The page whose tab the last painting shows filled: the focus ring goes round that one, so the ring and the
+    /// filled tab never point at two different pages while a new painting is on its way to the game.
+    painted_page: Option<Kind>,
 }
 
 /// Who paints: the picture, the letters, the covers, and the listener's colour.
@@ -187,7 +190,7 @@ impl Screen {
         let mut pieces = Canvas::new(PARTS[0], PARTS[1]);
         paint_pieces(&mut pieces, &mut fonts);
         let page = Canvas { width: PANEL[0], height: PANEL[1], pixels: Vec::new() };
-        Some(Screen { fonts, layers: [Layer { canvas: page, version: 0 }, Layer { canvas: pieces, version: 1 }], painted_for: String::new(), covers_seen: 0, covers_at: Instant::now() })
+        Some(Screen { fonts, layers: [Layer { canvas: page, version: 0 }, Layer { canvas: pieces, version: 1 }], painted_for: String::new(), covers_seen: 0, covers_at: Instant::now(), painted_page: None })
     }
 
     /// The panel is put away for a while: its page is let go and painted anew when it is next shown.
@@ -215,6 +218,7 @@ impl Screen {
             self.painted_for = painted_for;
             (self.covers_seen, self.covers_at) = (covers.version, Instant::now());
             covers.begin();
+            self.painted_page = browser.page;
             let Layer { canvas, version } = &mut self.layers[PAGE];
             canvas.clear();
             let mut brush = Brush { canvas, fonts: &mut self.fonts, covers, accent };
@@ -245,7 +249,7 @@ impl Screen {
         if foot.inside {
             match browser.stop() {
                 Stop::Now => sprites.extend(nine(ROUND_AT, on_screen(NOW.map(|value| value as f32)), FOCUS)),
-                Stop::Tab => over.extend(nine(RING_AT, on_screen(grown(tab_rect(&mut self.fonts, &library.pages(), browser.page), 5)), WHITE)),
+                Stop::Tab => over.extend(nine(RING_AT, on_screen(grown(tab_rect(&mut self.fonts, &library.pages(), self.painted_page), 5)), WHITE)),
                 Stop::Button(button) => over.extend(nine(RING_AT, on_screen(grown(button_rect(button), 5)), WHITE)),
                 Stop::Row(row) => sprites.extend(nine(ROUND_AT, on_screen(row_rect(row.saturating_sub(browser.detail.as_ref().map_or(0, |detail| detail.first)))), FOCUS)),
                 Stop::Card(at) => {
@@ -463,13 +467,21 @@ impl Brush<'_> {
         self.canvas.text_mid(self.fonts, Face::Bold, 15.0, middle, (NOW_BAR + 70) as f32, if playing.paused { WHITE } else { self.accent }, &playing.state());
     }
 
-    /// The pages along the top, the one in view filled.
+    /// The pages along the top: the one in view filled in the listener's colour with dark letters and a bar under it;
+    /// the others only their names, dimmed, so which page is open can be told at a glance.
     fn tabs(&mut self, pages: &[Option<Kind>], chosen: Option<Kind>) {
         for page in pages {
             let area = tab_rect(self.fonts, pages, *page);
-            let (ground, ink) = if *page == chosen { (self.accent, BLACK) } else { (CHIP, WHITE) };
-            self.canvas.round(rect(area), TAB_HEIGHT as f32 / 2.0, ground);
-            self.canvas.text_mid(self.fonts, Face::Bold, 19.0, area[0] + area[2] / 2.0, area[1] + 27.0, ink, page_name(*page));
+            let middle = area[0] + area[2] / 2.0;
+            if *page == chosen {
+                self.canvas.round(rect(area), TAB_HEIGHT as f32 / 2.0, self.accent);
+                self.canvas.text_mid(self.fonts, Face::Bold, 19.0, middle, area[1] + 27.0, BLACK, page_name(*page));
+                let bar = [area[0] + 14.0, area[1] + area[3] + 6.0, area[2] - 28.0, 4.0];
+                self.canvas.round(rect(bar), 2.0, self.accent);
+            } else {
+                self.canvas.round(rect(area), TAB_HEIGHT as f32 / 2.0, CHIP);
+                self.canvas.text_mid(self.fonts, Face::Regular, 19.0, middle, area[1] + 27.0, GREY, page_name(*page));
+            }
         }
     }
 

@@ -493,7 +493,7 @@ const char kDefaultIni[] =
     "; covers: your folders, YouTube links, Plex and Subsonic playlists, and each of your stations (Multiple stations).\n"
     "; Right stick down goes in, the stick moves, A opens and plays, B goes\n"
     "; back. Keyboard: K goes in, I J K L move, Enter and Backspace. The library is AuxVI's. Needs VISE 0.6.2 or newer.\n"
-    "; on, or off = the wheel without it (restart the game after a change)\n"
+    "; on, or off = the wheel without it (also the Cover library switch in the settings, at once)\n"
     "auxvi_panel=on\n"
     ";\n"
     "; volume on the radio wheel: while the wheel is open, the configured buttons change the volume of the\n"
@@ -1507,6 +1507,7 @@ WORD g_pad_prev = 0;
 WORD g_pad_now = 0;
 BYTE g_lt = 0, g_rt = 0;
 bool g_custom_live = false;            // in a vehicle, radio on, Custom tuned (last tick)
+std::atomic<bool> g_panel_check{false};   // the Cover library switch changed (menu): start / stop it on the next tick
 fm::StationControls g_ctl;             // which station the buttons control: Custom, or one of yours
 bool g_game_sound = false;             // Custom goes through the game's own sound engine
 // The Vault, a hidden station with a single 83-minute show: its track list is the one Custom's copied station starts
@@ -4197,10 +4198,37 @@ WORD library_keys(int16_t (&stick)[2])
 void library_tick(bool wheel, bool focused, float fade, const std::function<int(int)>& volume,
                   const std::function<bool(uint32_t)>& tune)
 {
+    // The Cover library switch in the settings (live): started or stopped here, on the game's script thread.
+    if (g_panel_check.exchange(false)) {
+        if (g_cfg.auxvi_panel && g_cfg.wheel_mode && !fm::panel_on() && g_host.get() &&
+            fm::panel_start(&logf, g_host.get(), g_data_dir)) {
+            std::vector<std::wstring> files;
+            scan_music(g_data_dir + L"\\music", files);
+            fm::panel_set_files(files);
+        } else if (!g_cfg.auxvi_panel && fm::panel_on()) {
+            fm::panel_stop();
+            logf("library: off (Cover library switched off in the settings)");
+        }
+    }
     if (!fm::panel_on()) return;
     const unsigned long long now = GetTickCount64();
-    fm::RadioEngine& e = cur_engine();   // the station you're on: Custom, or one of your stations
-    const int engine_no = &e == &g_engine ? 0 : g_cur_x + 1;
+    // The station the library is about: the one the wheel was opened on, kept while it stays open. (While the wheel is
+    // open the game can report the radio between stations for a moment; following that made the Now playing card show
+    // another station's song every few frames.) It moves only when another of your stations stays tuned for a while,
+    // or when a song picked in the library tunes the radio.
+    static int s_engine = -1;
+    static int s_seen = -1;
+    static unsigned long long s_seen_ms = 0;
+    const int live_no = g_x_live && g_cur_x >= 0 && g_xeng[g_cur_x] ? g_cur_x + 1 : g_custom_live ? 0 : -1;
+    if (!wheel && !fm::panel_shown()) s_engine = -1;
+    else if (s_engine < 0) s_engine = live_no >= 0 ? live_no : (g_cur_x >= 0 && g_xeng[g_cur_x] ? g_cur_x + 1 : 0);
+    else if (live_no >= 0 && live_no != s_engine) {
+        if (live_no != s_seen) { s_seen = live_no; s_seen_ms = now; }
+        else if (now - s_seen_ms >= 1500) s_engine = live_no;
+    } else s_seen = -1;
+    if (s_engine > 0 && (s_engine - 1 >= (int)fm::kMaxExtraStations || !g_xeng[s_engine - 1])) s_engine = 0;
+    const int engine_no = s_engine < 0 ? (&cur_engine() == &g_engine ? 0 : g_cur_x + 1) : s_engine;
+    fm::RadioEngine& e = engine_no ? *g_xeng[engine_no - 1] : g_engine;   // Custom, or one of your stations
     fm::PanelTick t;
     t.wheel = wheel;
     t.tuned = our_live();
@@ -4234,7 +4262,7 @@ void library_tick(bool wheel, bool focused, float fade, const std::function<int(
         t.repeat = e.repeat();
         t.title = np.title;
         t.artist = np.artist;
-        t.source = narrow(engine_no ? widen(g_extras[(size_t)g_cur_x].name) : e.station_name(source));
+        t.source = narrow(engine_no ? widen(g_extras[(size_t)engine_no - 1].name) : e.station_name(source));
         if (engine_no && e.station_count() > 1) t.source = narrow(e.station_name(source));   // a group: its station
         t.file = np.file;
         t.art = np.art;
@@ -4264,6 +4292,7 @@ void library_tick(bool wheel, bool focused, float fade, const std::function<int(
                 const uint32_t hash = eng ? g_extras[(size_t)eng - 1].hash : fm::kCustomHash;
                 const bool ok = tune && tune(hash);
                 logf("custom-radio: library: radio on %s (%s)", where.c_str(), ok ? "ok" : "the game said no");
+                if (ok) s_engine = eng;
             }
             resume_after_pause("picked in the library");
             if (other && target == &g_engine) remember_source();
