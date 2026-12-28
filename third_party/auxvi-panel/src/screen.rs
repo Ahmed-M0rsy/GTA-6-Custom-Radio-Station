@@ -4,7 +4,7 @@
 
 use std::time::{Duration, Instant};
 
-use crate::browse::{Browser, COLUMNS, Detail, GRID_ROWS, Kind, LIST_ROWS, Library, SHELF, Shelf, Source, Stop, shelf_of};
+use crate::browse::{Browser, COLUMNS, Detail, GRID_ROWS, Kind, LIST_ROWS, Library, SHELF, Shelf, Song, Source, Stop, shelf_of};
 use crate::covers::{Cover, Covers};
 use crate::paint::{Canvas, Color, Face, Fonts, WHITE, clock};
 
@@ -550,6 +550,7 @@ fn home_rect(shelves: &[Shelf], shelf: usize, slot: usize, scroll: i32) -> [f32;
     [LEFT as f32 + (slot as f32 * step).round(), (top + SHELF_HEAD) as f32, SHELF_CARD[0] as f32, SHELF_CARD[1] as f32]
 }
 
+#[cfg(test)]
 fn row_rect(slot: usize) -> [f32; 4] {
     row_at(slot as f32)
 }
