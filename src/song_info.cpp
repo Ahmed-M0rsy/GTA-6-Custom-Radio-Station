@@ -81,6 +81,54 @@ bool has_arabic(const std::string& s)
     return std::any_of(w.begin(), w.end(), [](wchar_t c) { return c >= 0x0600 && c <= 0x06FF; });
 }
 
+// The consonants of a name, so that it reads the same in Arabic and in Latin letters: "Fairouz" is frz both ways.
+// Vowels, the letters written like them, doubled letters and an h at a word's end are left out.
+std::string consonants(const std::wstring& name)
+{
+    static const std::pair<wchar_t, char> kArabic[] = {
+        {0x0628, 'b'}, {0x062A, 't'}, {0x062B, 't'}, {0x062C, 'g'}, {0x062D, 'h'}, {0x062E, 'x'}, {0x062F, 'd'}, {0x0630, 'd'}, {0x0631, 'r'},
+        {0x0632, 'z'}, {0x0633, 's'}, {0x0634, 'S'}, {0x0635, 's'}, {0x0636, 'd'}, {0x0637, 't'}, {0x0638, 'z'}, {0x063A, 'g'}, {0x0641, 'f'},
+        {0x0642, 'k'}, {0x0643, 'k'}, {0x0644, 'l'}, {0x0645, 'm'}, {0x0646, 'n'}, {0x0647, 'h'}};
+    std::string out;
+    const size_t n = name.size();
+    for (size_t i = 0; i < n; ++i) {
+        const wchar_t c = name[i];
+        const bool h = i + 1 < n && name[i + 1] == L'h';   // kh, sh, th ...
+        char to = 0;
+        if (c < 0x80) switch (c) {
+            case L'k': to = h ? 'x' : 'k'; break;
+            case L's': case L'c': to = h ? 'S' : c == L's' ? 's' : 'k'; break;
+            case L'p': to = h ? 'f' : 'b'; break;
+            case L'q': to = 'k'; break;
+            case L'j': to = 'g'; break;
+            case L'v': to = 'f'; break;
+            case L'7': to = 'h'; break;
+            case L'5': to = 'x'; break;
+            case L'b': case L'd': case L'f': case L'g': case L'h': case L'l': case L'm': case L'n': case L'r': case L't': case L'z': to = (char)c; break;
+            default: break;
+        }
+        else for (const auto& [a, latin] : kArabic) if (a == c) to = latin;
+        if (!to || (to == 'h' && (i + 1 == n || name[i + 1] == L' '))) continue;
+        if (c < 0x80 && h && strchr("xSftgd", to)) ++i;
+        if (out.empty() || out.back() != to) out += to;
+    }
+    return out;
+}
+
+// Whether a and b, one in Arabic and one in Latin letters, can be the same name: 0 no, 1 perhaps (few letters), 2 yes.
+int sounds_same(const std::wstring& a, const std::wstring& b)
+{
+    const std::string x = consonants(a), y = consonants(b);
+    if (x.size() < 2 || y.size() < 2) return 0;
+    if (x == y) return x.size() > 2 ? 2 : 1;
+    if (std::min(x.size(), y.size()) < 5 || std::max(x.size(), y.size()) - std::min(x.size(), y.size()) > 1) return 0;
+    // One letter more, less or different: Kalsoum and Kulthum.
+    size_t i = 0, j = 0;
+    while (i < x.size() && i < y.size() && x[i] == y[i]) ++i;
+    while (j < x.size() - i && j < y.size() - i && x[x.size() - 1 - j] == y[y.size() - 1 - j]) ++j;
+    return std::max(x.size(), y.size()) - i - j <= 1 ? 2 : 0;
+}
+
 // Whether one holds the other as whole words.
 bool holds(const std::wstring& a, const std::wstring& b)
 {
@@ -198,6 +246,7 @@ private:
     unsigned long long published_ = 0, next_ask_ = 0;
     int no_answer_ = 0;
     std::wstring first_;                 // the song playing
+    std::unordered_map<std::string, std::string> artists_;   // genres of artists asked for by name
 
     std::wstring path() const { return g_set.dir + L"\\song-info.txt"; }
 
@@ -351,13 +400,16 @@ private:
         }
         const SongName name = song_name(title, artist);
         std::string genre;
-        // Arabic names stand in Apple's Egyptian store; the American one often has them in Latin letters only.
-        const bool arabic = has_arabic(name.title + name.artist);
-        for (const char* country : {"EG", "US"}) {
-            if (!arabic && *country == 'E') continue;
-            const std::string url = genre_url(name, country);
+        // The song, then any songs of its artist. Arabic names are found best in Apple's Egyptian store.
+        const char* country = has_arabic(name.title + name.artist) ? "EG" : "US";
+        for (const bool song : {true, false}) {
+            const SongName who = song ? name : SongName{{}, name.artist};
+            if (!song) {
+                if (const auto it = artists_.find(name.artist); it != artists_.end()) { genre = it->second; break; }
+            }
+            const std::string url = genre_url(who, country);
             if (url.empty()) break;
-            {   // the second question of an Arabic song waits its turn too
+            {   // the second question waits its turn too
                 std::unique_lock<std::mutex> lk(g_mu);
                 const auto now = GetTickCount64();
                 if (now < next_ask_) g_cv.wait_for(lk, std::chrono::milliseconds(next_ask_ - now), [] { return g_quit.load(); });
@@ -367,16 +419,18 @@ private:
             const unsigned long status = g_set.get(url, body, g_quit);
             next_ask_ = GetTickCount64() + g_set.pace_ms;
             if (g_quit) return;
-            if (status != 200 || !genre_answer(body, name, len, genre)) {
+            if (status != 200 || !genre_answer(body, who, song ? len : 0, genre)) {
                 const bool many = status == 403 || status == 429;
                 no_answer_ = std::min(no_answer_ + 1, 6);
-                next_ask_ += many ? g_set.rest_ms : (unsigned long long)g_set.pace_ms << no_answer_;
-                if (g_set.log && (many || no_answer_ == 1))
+                const bool rest = many && no_answer_ >= 4;
+                next_ask_ += rest ? g_set.rest_ms : (unsigned long long)g_set.pace_ms << no_answer_;
+                if (g_set.log && (rest || no_answer_ == 1))
                     g_set.log("songs: no genre answer (%lu); asking again in %llu s", status, (next_ask_ - GetTickCount64()) / 1000);
                 look_.push_back(j);
                 return;
             }
             no_answer_ = 0;
+            if (!song) artists_[name.artist] = genre;
             if (!genre.empty()) break;
         }
         e.genre = genre;
@@ -472,8 +526,8 @@ SongName song_name(const std::string& title, const std::string& artist)
 
 std::string genre_url(const SongName& name, const char* country)
 {
-    if (plain(name.title).empty()) return {};
-    const std::string term = name.artist.empty() ? name.title : name.artist + " " + name.title;
+    const std::string term = name.artist.empty() || name.title.empty() ? name.artist + name.title : name.artist + " " + name.title;
+    if (plain(name.title.empty() ? name.artist : name.title).empty()) return {};
     static const char hex[] = "0123456789ABCDEF";
     std::string q;
     for (unsigned char c : term) {
@@ -481,7 +535,7 @@ std::string genre_url(const SongName& name, const char* country)
         else if (c == ' ') q += '+';
         else { q += '%'; q += hex[c >> 4]; q += hex[c & 15]; }
     }
-    return "https://itunes.apple.com/search?media=music&entity=song&limit=10&country=" + std::string(country) + "&term=" + q;
+    return "https://itunes.apple.com/search?media=music&entity=song&limit=25&country=" + std::string(country) + "&term=" + q;
 }
 
 bool genre_answer(const std::string& text, const SongName& name, double len_s, std::string& genre)
@@ -493,6 +547,7 @@ bool genre_answer(const std::string& text, const SongName& name, double len_s, s
     const json::Json* list = root.get("results");
     if (!list || list->kind != json::Json::Arr) return false;
     const std::wstring title = plain(name.title), artist = plain(name.artist);
+    const bool arabic = has_arabic(name.artist);
     int best = 0;
     std::map<std::string, int> by_artist;   // what the artist mostly makes, when the song itself isn't there
     for (const auto& r : list->arr) {
@@ -502,11 +557,15 @@ bool genre_answer(const std::string& text, const SongName& name, double len_s, s
         const std::string track = r.s("trackName");
         const std::wstring t = plain(song_name(track, {}).title), whole = plain(track), a = plain(r.s("artistName"));
         const double ms = r.n("trackTimeMillis"), off = len_s > 0 && ms > 0 ? std::fabs(ms / 1000 - len_s) : 1e9;
-        const bool same_artist = holds(a, artist);
-        const int same_title = title.empty() ? 0 : t == title || whole == title ? 2 : holds(t, title) ? 1 : 0;
+        const bool letters = !artist.empty() && has_arabic(r.s("artistName")) != arabic;   // written in other letters there
+        const int sounds = letters ? sounds_same(a, artist) : 0;
+        int same_title = title.empty() ? 0 : t == title || whole == title ? 2 : holds(t, title) ? 1 : 0;
+        if (!same_title && has_arabic(track) != has_arabic(name.title)) same_title = sounds_same(t, title) == 2;
+        const bool same_artist = holds(a, artist) || sounds == 2 || (sounds == 1 && same_title);
         if (same_artist) ++by_artist[g];
-        // Two of three: the artist, the title, the length. (An artist can be written in other letters there.)
-        const bool is = same_artist ? same_title || off <= 2 : same_title == 2 && off <= 3;
+        // Two of three: the artist, the title, the length. A video can be a bit longer than the song, so an artist that
+        // is only written in other letters there gets more room than another artist.
+        const bool is = same_artist ? same_title || off <= 2 : same_title == 2 && off <= (letters ? 8 : 3);
         const int score = !is ? 0 : same_title * 2 + same_artist * 3 + (off <= 3 ? 2 : off <= 15 ? 1 : 0);
         if (score > best) { best = score; genre = g; }
     }

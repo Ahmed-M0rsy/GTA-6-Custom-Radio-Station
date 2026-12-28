@@ -129,7 +129,7 @@ static void check_names()
     T(is("(Everything I Do)", "Bryan Adams, Somebody", "(Everything I Do)", "Bryan Adams"));
     T(is("", "", "", ""));
     T(fm::genre_url(fm::song_name("Get Lucky", "Daft Punk"), "US") ==
-      "https://itunes.apple.com/search?media=music&entity=song&limit=10&country=US&term=Daft+Punk+Get+Lucky");
+      "https://itunes.apple.com/search?media=music&entity=song&limit=25&country=US&term=Daft+Punk+Get+Lucky");
     T(fm::genre_url(fm::song_name("\xD9\x84\xD9\x8A&x=1", ""), "EG").ends_with("country=EG&term=%D9%84%D9%8A%26x%3D1"));
     T(fm::genre_url(fm::song_name("...", "Somebody"), "US").empty());
 
@@ -144,7 +144,16 @@ static void check_names()
     // Written with another alef and another last letter; then with the artist in Latin letters.
     const char *leila = "\xD9\x84\xD9\x8A\xD9\x84\xD8\xA9", *leilh = "\xD9\x84\xD9\x8A\xD9\x84\xD9\x87", *ahmad = "\xD8\xA3\xD8\xAD\xD9\x85\xD8\xAF", *ahmad2 = "\xD8\xA7\xD8\xAD\xD9\x85\xD8\xAF";
     T(genre(answer({result(ahmad, leila, "Arabic", 200)}), leilh, ahmad2, 0) == "Arabic");
-    T(genre(answer({result("Ahmad", leila, "Arabic", 200)}), leilh, ahmad2, 201) == "Arabic" && genre(answer({result("Ahmad", leila, "Arabic", 200)}), leilh, ahmad2, 260) == "");
+    T(genre(answer({result("The Boss", leila, "Arabic", 200)}), leilh, ahmad2, 207) == "Arabic" && genre(answer({result("The Boss", leila, "Arabic", 200)}), leilh, ahmad2, 260) == "");
+    // Names that Apple only has in Latin letters: by how they sound.
+    const char *halim = "\xD8\xB9\xD8\xA8\xD8\xAF \xD8\xA7\xD9\x84\xD8\xAD\xD9\x84\xD9\x8A\xD9\x85 \xD8\xAD\xD8\xA7\xD9\x81\xD8\xB8", *ahwak = "\xD8\xA3\xD9\x87\xD9\x88\xD8\xA7\xD9\x83",
+               *fairouz = "\xD9\x81\xD9\x8A\xD8\xB1\xD9\x88\xD8\xB2", *thoma = "\xD8\xA3\xD9\x85 \xD9\x83\xD9\x84\xD8\xAB\xD9\x88\xD9\x85";
+    const std::string old = answer({result("Fairouz", "Kan Inna Tahoun", "Arabic", 165), result("Umm Kulthum", "Enta Omry", "Tarab", 3000), result("Abdel Halim Hafez", "Ahwak", "Arabic Pop", 296)});
+    T(genre(old, ahwak, halim, 0) == "Arabic Pop" && genre(old, leila, fairouz, 0) == "Arabic" && genre(old, leila, thoma, 0) == "Tarab" && genre(old, leila, ahmad, 0) == "");
+    T(genre(answer({result("Oum Kalsoum", "Alf Leila", "Tarab", 0)}), ahwak, thoma, 0) == "Tarab");
+    T(genre(old, "Something", "Kylie", 0) == "" && genre(answer({result("Ahmed", "Song", "Arabic", 1)}), "Song", "Hamada", 0) == "");   // both in Latin letters: as written
+    T(fm::genre_url({"", "Daft Punk"}, "US").ends_with("&term=Daft+Punk") && fm::genre_url({"", ""}, "US").empty());
+    T(genre(answer({result("Ahmad", "Leila", "Arabic", 200)}), "Leila", "Omar", 207) == "");
     T(genre(answer({}), "A", "B", 0) == "" && genre(answer({result("B", "A", "Music", 1)}), "A", "B", 0) == "");
     for (const char* bad : {"", "<html>", "{\"resultCount\":1,\"results\":[{\"art", "{}", "[]", "{\"results\":3}"}) T(genre(bad, "A", "B", 0) == "not an answer");
 }
@@ -237,14 +246,14 @@ static void check_thread(const fs::path& dir)
     // Look-ups on, but Apple says "too many": it rests, and nothing is written down as not found.
     g_status = 403;
     fm::song_info_use(true, true);
-    T(soon([] { return asked() > 0; }));
+    T(soon([] { return asked() >= 4; }));   // tried a few times, further and further apart, then it rests
     Sleep(150);
-    T(asked() == 1);
+    T(asked() == 4);
     g_status = 200;
     T(soon([&] { return fact(L"first").genre == "Pop" && fact(L"playing").genre == "Pop" && fact(L"broken").genre == "Pop" && fact(bare).genre == "Rock"; }));
-    T(soon([] { return asked() == 6; }));   // the one refused, and one for each song without a tag
+    T(soon([] { return asked() == 10; }));   // the four refused, one for each song without a tag, and the artist of the one not found
     Sleep(150);
-    T(asked() == 6 && fact(L"later").genre.empty() && fact(tagged).genre == "Funk" && decoded() == 5);
+    T(asked() == 10 && fact(L"later").genre.empty() && fact(tagged).genre == "Funk" && decoded() == 5);
     fm::song_info_stop();
     T(fm::song_facts()->empty());
 
@@ -255,7 +264,7 @@ static void check_thread(const fs::path& dir)
     fm::song_info_want(lists, {L"playing", "Song", "Band", 200});
     T(soon([&] { return fact(tagged).genre == "Soul Music" && fact(L"later").bpm && fact(tagged).bpm; }));
     T(fact(L"playing").genre == "Pop" && fact(bare).genre == "Rock" && fact(bare).bpm);
-    T(asked() == 6 && decoded() == 8);   // (and the broken one once more)
+    T(asked() == 10 && decoded() == 8);   // (and the broken one once more)
     const auto before = GetTickCount64();
     fm::song_info_stop();
     T(GetTickCount64() - before < 2000);

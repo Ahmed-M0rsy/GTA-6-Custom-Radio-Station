@@ -38,7 +38,7 @@ struct SongInfoSetup {
     // GET: the HTTP status, 0 = no answer. Gives up when quit is set.
     std::function<unsigned long(const std::string& url, std::string& body, const std::atomic<bool>& quit)> get;
     int pace_ms = 4000;      // between two look-ups: Apple allows about 20 a minute
-    int rest_ms = 600000;    // after "too many"
+    int rest_ms = 600000;    // after "too many" four times in a row (a single one means little)
 };
 
 struct SongNow { std::wstring song; std::string title, artist; double len_s = 0; };
@@ -69,7 +69,7 @@ private:
 struct SongName { std::string title, artist; };
 // What to look a song up as: "Artist - Song (Official Video)" from "ArtistVEVO" is Song by Artist.
 SongName song_name(const std::string& title, const std::string& artist);
-// The address to ask; empty = nothing to ask with.
+// The address to ask (without a title: for the artist's songs); empty = nothing to ask with.
 std::string genre_url(const SongName& name, const char* country);
 // The genre in iTunes Search's answer, "" = the song isn't in it. False: not an answer.
 bool genre_answer(const std::string& json, const SongName& name, double len_s, std::string& genre);
