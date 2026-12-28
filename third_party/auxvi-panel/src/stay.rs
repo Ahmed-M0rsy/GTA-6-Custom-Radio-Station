@@ -21,8 +21,16 @@ const MODIFIER: Duration = Duration::from_millis(220);
 /// B kept down this long leaves the panel from wherever the listener is.
 const CLOSE_HOLD: Duration = Duration::from_millis(700);
 /// A direction kept down moves on after this long, and then this often.
-const REPEAT_AFTER: Duration = Duration::from_millis(400);
+const REPEAT_AFTER: Duration = Duration::from_millis(350);
 const REPEAT_EVERY: Duration = Duration::from_millis(110);
+/// Kept down longer, it goes faster: a long playlist is run through without a sore thumb.
+const REPEAT_FASTER: [(Duration, Duration); 2] = [(Duration::from_millis(1200), Duration::from_millis(70)), (Duration::from_millis(2500), Duration::from_millis(40))];
+
+/// How soon a direction kept down since `since` moves on again.
+fn repeat_every(since: Instant, now: Instant) -> Duration {
+    let held = now.duration_since(since);
+    REPEAT_FASTER.iter().rev().find(|(after, _)| held >= *after).map_or(REPEAT_EVERY, |(_, every)| *every)
+}
 /// No frame of the game for this long: it stood still. Its pause menu was open, or it was loading.
 const STOOD_STILL: Duration = Duration::from_millis(500);
 /// The panel goes in this time.
@@ -63,6 +71,8 @@ struct Pad {
     held: Option<(bool, bool, Instant)>,
     /// A direction kept down, and when it next moves on.
     repeat: Option<(Way, Instant)>,
+    /// Since when that direction is down.
+    repeat_since: Option<Instant>,
 }
 
 impl Pad {
@@ -85,6 +95,7 @@ impl Pad {
                 (Button::Move(way), None) => {
                     did.push(Did::Move(way));
                     self.repeat = Some((way, now + REPEAT_AFTER));
+                    self.repeat_since = Some(now);
                 }
                 (_, Some(_)) => {}
                 (pressed, None) => (self.held, self.repeat) = (Some((pressed == Button::Back, false, now)), None),
@@ -95,7 +106,7 @@ impl Pad {
             && now >= at
         {
             did.push(Did::Repeat(way));
-            self.repeat = Some((way, now + REPEAT_EVERY));
+            self.repeat = Some((way, now + repeat_every(self.repeat_since.unwrap_or(now), now)));
         }
         match self.held {
             Some((back, used, _)) if !down(button(back)) => {

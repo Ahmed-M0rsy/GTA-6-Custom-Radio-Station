@@ -48,6 +48,10 @@ using Folders = std::shared_ptr<const std::vector<Folder>>;
 std::mutex g_mu;
 std::condition_variable g_wake;
 std::thread g_thread;
+// Song lists have a thread of their own: a source opened in the panel is listed at once, not after the cover the
+// pictures' thread is downloading (a YouTube picture can take seconds).
+std::condition_variable g_list_wake;
+std::thread g_list_thread;
 std::atomic<bool> g_quit{false};
 bool g_files_new = false;
 std::vector<std::wstring> g_files;         // the music folder's songs, not sorted into folders yet
@@ -343,12 +347,11 @@ void worker(std::wstring music)
     prune_covers();
     for (;;) {
         std::vector<std::wstring> files;
-        Job job;
         bool sort = false;
         {
             std::unique_lock<std::mutex> lk(g_mu);
             // Covers are asked for by painting: looked for while the panel is up, else it sleeps.
-            const auto work = [] { return g_quit || g_files_new || !g_jobs.empty(); };
+            const auto work = [] { return g_quit || g_files_new; };
             if (auxvi_panel_state()) g_wake.wait_for(lk, std::chrono::milliseconds(20), work);
             else g_wake.wait(lk, [&] { return work() || auxvi_panel_state() != 0; });
             if (g_quit) break;
@@ -356,9 +359,6 @@ void worker(std::wstring music)
                 sort = true;
                 g_files_new = false;
                 files.swap(g_files);
-            } else if (!g_jobs.empty()) {
-                job = std::move(g_jobs.front());
-                g_jobs.pop_front();
             }
         }
         if (sort) {
@@ -366,20 +366,34 @@ void worker(std::wstring music)
             std::lock_guard<std::mutex> lk(g_mu);
             g_folders = std::move(folders);
         }
-        if (!job.id.empty()) {
-            const bool more = list_songs(job);
-            SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
-            std::lock_guard<std::mutex> lk(g_mu);
-            if (more) g_jobs.push_back(std::move(job));
-        }
         char key[2048];
         while (const int side = auxvi_panel_next_cover(key, (int)sizeof key)) {
             std::vector<uint8_t> rgba;
             const bool ok = load_cover(key, side, rgba) && rgba.size() == (size_t)side * side * 4;
             auxvi_panel_cover(key, side, ok ? rgba.data() : nullptr);
             std::lock_guard<std::mutex> lk(g_mu);
-            if (g_quit || (!g_jobs.empty() && !g_jobs.front().at)) break;   // a source just opened comes first
+            if (g_quit) break;
         }
+    }
+    CoUninitialize();
+}
+
+// The songs of the sources opened in the panel, the one opened last first; a big folder part by part.
+void list_worker()
+{
+    CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    for (;;) {
+        Job job;
+        {
+            std::unique_lock<std::mutex> lk(g_mu);
+            g_list_wake.wait(lk, [] { return g_quit || !g_jobs.empty(); });
+            if (g_quit) break;
+            job = std::move(g_jobs.front());
+            g_jobs.pop_front();
+        }
+        const bool more = list_songs(job);
+        std::lock_guard<std::mutex> lk(g_mu);
+        if (more) g_jobs.push_back(std::move(job));
     }
     CoUninitialize();
 }
@@ -400,6 +414,7 @@ bool panel_start(LogFn log, const vise_host_api_v1* host, const std::wstring& di
     }
     g_quit = false;
     g_thread = std::thread(worker, dir + L"\\music");
+    g_list_thread = std::thread(list_worker);
     g_on = true;
     LOG("library: on: your music as covers under the radio wheel (auxvi_panel=off in radio.ini turns it off)");
     return true;
@@ -413,7 +428,9 @@ void panel_stop()
         g_quit = true;
     }
     g_wake.notify_all();
+    g_list_wake.notify_all();
     if (g_thread.joinable()) g_thread.join();
+    if (g_list_thread.joinable()) g_list_thread.join();
     auxvi_panel_stop();
     std::lock_guard<std::mutex> lk(g_mu);
     g_folders.reset();
@@ -568,9 +585,7 @@ std::vector<PanelAsk> panel_tick(const PanelTick& t)
                 std::lock_guard<std::mutex> lk(g_mu);
                 g_jobs.push_front({id});
             }
-            // You wait for these: with the game busy on every core they would come late.
-            SetThreadPriority(g_thread.native_handle(), THREAD_PRIORITY_NORMAL);
-            g_wake.notify_one();
+            g_list_wake.notify_one();   // its own thread: listed at once, whatever cover is on its way
             continue;
         }
         PanelAsk a;

@@ -4221,22 +4221,19 @@ void library_tick(bool wheel_open, bool focused, float fade, const std::function
     }
     if (!fm::panel_on()) return;
     const unsigned long long now = GetTickCount64();
-    // The station the library is about: the one the wheel was opened on, kept while it stays open. (While the wheel is
-    // open the game can report the radio between stations for a moment; following that made the Now playing card show
-    // another station's song every few frames.) It moves only when another of your stations stays tuned for a while,
-    // or when a song picked in the library tunes the radio.
+    // The station the library is about: the one tuned in the car (Custom or one of yours), as the controls follow it.
+    // While the wheel is open the game can report the radio between stations for a moment: then the last station seen
+    // tuned stays (for 3 s), never Custom's engine in its place. (Keeping the station the wheel was opened on could keep
+    // Custom's, or a song gone by, on the Now playing card for good.)
     static int s_engine = -1;
-    static int s_seen = -1;
-    static unsigned long long s_seen_ms = 0;
-    const int live_no = g_x_live && g_cur_x >= 0 && g_xeng[g_cur_x] ? g_cur_x + 1 : g_custom_live ? 0 : -1;
-    if (!wheel && !fm::panel_shown()) s_engine = -1;
-    else if (s_engine < 0) s_engine = live_no >= 0 ? live_no : (g_cur_x >= 0 && g_xeng[g_cur_x] ? g_cur_x + 1 : 0);
-    else if (live_no >= 0 && live_no != s_engine) {
-        if (live_no != s_seen) { s_seen = live_no; s_seen_ms = now; }
-        else if (now - s_seen_ms >= 1500) s_engine = live_no;
-    } else s_seen = -1;
-    if (s_engine > 0 && (s_engine - 1 >= (int)fm::kMaxExtraStations || !g_xeng[s_engine - 1])) s_engine = 0;
-    const int engine_no = s_engine < 0 ? (&cur_engine() == &g_engine ? 0 : g_cur_x + 1) : s_engine;
+    static unsigned long long s_engine_ms = 0;
+    int live_no = g_x_live && g_cur_x >= 0 && g_cur_x < (int)fm::kMaxExtraStations && g_xeng[g_cur_x] ? g_cur_x + 1
+                : g_custom_live ? 0 : -1;
+    if (live_no >= 0) { s_engine = live_no; s_engine_ms = now; }
+    else if (s_engine >= 0 && now - s_engine_ms < 3000) live_no = s_engine;
+    else if (g_cur_x >= 0 && g_cur_x < (int)fm::kMaxExtraStations && g_xeng[g_cur_x]) live_no = g_cur_x + 1;   // on foot
+    else live_no = 0;
+    const int engine_no = live_no;
     fm::RadioEngine& e = engine_no ? *g_xeng[engine_no - 1] : g_engine;   // Custom, or one of your stations
     fm::PanelTick t;
     t.wheel = wheel;
@@ -4302,7 +4299,7 @@ void library_tick(bool wheel_open, bool focused, float fade, const std::function
                 const uint32_t hash = eng ? g_extras[(size_t)eng - 1].hash : fm::kCustomHash;
                 const bool ok = tune && tune(hash);
                 logf("custom-radio: library: radio on %s (%s)", where.c_str(), ok ? "ok" : "the game said no");
-                if (ok) s_engine = eng;
+                if (ok) { s_engine = eng; s_engine_ms = now; }
             }
             resume_after_pause("picked in the library");
             if (other && target == &g_engine) remember_source();
