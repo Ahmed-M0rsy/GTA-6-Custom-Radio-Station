@@ -1698,9 +1698,19 @@ struct SdlPads {
 };
 SdlPads g_sdl_pads;
 
+void read_pad();
+
 void poll_pad()
 {
-    const fm::PanelPadAsItIs as_it_is;
+    read_pad();
+    // After the reading: the library's hold applies again, so its buttons (A, B, the stick) are not the wheel's here.
+    // (Under PanelPadAsItIs it gave them back as they are, and B was the library's and the wheel's volume down at once.)
+    g_pad_now = fm::panel_pad(g_pad_raw);
+}
+
+void read_pad()
+{
+    const fm::PanelPadAsItIs as_it_is;   // the runner's SDL gives this thread the pad as it is
     g_pad_prev = g_pad_now;
     g_pad_now = 0;
     g_pad_right[0] = g_pad_right[1] = 0;
@@ -1738,7 +1748,7 @@ void poll_pad()
         g_rt=std::max(g_rt,srt);
     }
     g_pad_raw=b|xb;
-    g_pad_now=fm::panel_pad(g_pad_raw);   // in the library its buttons aren't the wheel's
+    g_pad_now=g_pad_raw;   // (poll_pad takes the library's buttons out, once this reading is done)
     g_pad_prompts.update(b,xb,g_pad_sony,g_pad_xinput);
 }
 

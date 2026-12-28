@@ -7,6 +7,8 @@ use std::collections::HashMap;
 #[derive(Default)]
 struct Game {
     pictures: HashMap<String, (u32, u32, usize)>,
+    /// The pictures the game holds now, by key: a sprite only ever draws one of these.
+    keys: HashMap<u64, String>,
     sprites: usize,
     alpha: u64,
     said: Vec<String>,
@@ -16,14 +18,23 @@ extern "C" fn picture(ctx: *mut c_void, name: *const c_char, width: u32, height:
     let (game, name) = unsafe { (&mut *ctx.cast::<Game>(), words(name)) };
     assert_eq!(size, width as usize * height as usize * 4);
     let paintings = game.pictures.get(&name).map_or(0, |(.., paintings)| *paintings);
-    game.pictures.insert(name, (width, height, paintings + 1));
-    7
+    assert_eq!(paintings, 0, "a name is given once: {name}");
+    game.pictures.insert(name.clone(), (width, height, paintings + 1));
+    let key = 100 + game.pictures.len() as u64;
+    game.keys.insert(key, name);
+    key
+}
+
+extern "C" fn release(ctx: *mut c_void, key: u64) -> bool {
+    let game = unsafe { &mut *ctx.cast::<Game>() };
+    assert!(game.keys.remove(&key).is_some(), "given back twice");
+    true
 }
 
 extern "C" fn sprite(ctx: *mut c_void, cells: *const u64, count: i32) {
     let (game, cells) = unsafe { (&mut *ctx.cast::<Game>(), std::slice::from_raw_parts(cells, count as usize)) };
     let real = |at: usize| f32::from_bits(cells[at] as u32);
-    assert_eq!((cells.len(), cells[0]), (15, 7));
+    assert!(cells.len() == 15 && game.keys.contains_key(&cells[0]), "drew a picture that was given back");
     // On the screen, and a part of the picture.
     assert!((0.0..=1.0).contains(&real(2)) && (0.0..=1.0).contains(&real(3)) && real(4) >= 0.0 && real(5) > 0.0, "{} {} {} {}", real(2), real(3), real(4), real(5));
     assert!((11..15).all(|at| (0.0..=1.0).contains(&real(at))) && real(11) < real(13) && real(12) < real(14));
@@ -72,7 +83,7 @@ fn tick_with(buttons: i32, game: &mut Game, pad: u16, stick: [i16; 2], wheel: bo
 }
 
 fn start(game: &mut Game) {
-    let host = Host { ctx: std::ptr::from_mut(game).cast(), picture, sprite, log };
+    let host = Host { ctx: std::ptr::from_mut(game).cast(), picture, sprite, log, release };
     assert!(unsafe { auxvi_panel_start(&host) });
     // No runner here whose reading of the pad could be answered for.
     lock().as_mut().unwrap().served = Some(hold::Ways { sdl: false, xinput: true, keyboard: true });
@@ -95,7 +106,8 @@ fn a_mod_shows_its_sources_and_plays_the_song_that_is_picked() {
     // The wheel is open: the panel is under it, its two pictures at the game.
     assert_eq!(tick(&mut game, DPAD, NONE, true, "a"), []);
     assert!(game.sprites > 20 && auxvi_panel_state() == 1 && auxvi_panel_pad(DPAD | 0x1000) == DPAD | 0x1000);
-    assert_eq!((game.pictures["auxvi_panel_page"], game.pictures["auxvi_panel_pieces"]), ((1560, 756, 1), (256, 128, 1)));
+    let held = |prefix: &str| game.keys.values().filter(|name| name.starts_with(prefix)).map(|name| game.pictures[name]).collect::<Vec<_>>();
+    assert_eq!((held("auxvi_panel_page_"), held("auxvi_panel_pieces_")), (vec![(1560, 756, 1)], vec![(256, 128, 1)]));
     // It asks for the covers of what is seen, each once.
     let mut key = [0 as c_char; 64];
     let mut wanted = Vec::new();
@@ -128,12 +140,8 @@ fn a_mod_shows_its_sources_and_plays_the_song_that_is_picked() {
     assert_eq!(lock().as_ref().unwrap().foot.said, "");
     // X and Y are the mod's own controls in here: the panel asks nothing for them.
     assert_eq!((press(&mut game, 0x4000, NONE), press(&mut game, 0x8000, NONE)), (vec![], vec![]));
-    // No picture was painted over within 300 ms of being drawn: the paintings took turns.
-    // (Each page has its own pictures: at most its four turns of each.)
-    let page_of = |name: &str| name.trim_end_matches(|c: char| c.is_ascii_digit()).trim_end_matches('_').to_string();
-    let pages: std::collections::HashSet<String> = game.pictures.iter().filter(|(name, _)| name.starts_with("auxvi_panel_page")).map(|(name, _)| page_of(name)).collect();
-    let names: Vec<&String> = game.pictures.keys().filter(|name| name.starts_with("auxvi_panel_page")).collect();
-    assert!(pages.iter().all(|page| game.pictures.keys().filter(|name| page_of(name) == *page).count() <= 4), "{names:?}");
+    // Pictures left behind are given back: only a few are held at any time.
+    assert!(game.keys.values().filter(|name| name.starts_with("auxvi_panel_page_")).count() <= 4);
     assert!(game.said.iter().any(|line| line.starts_with("shown under the wheel: 5 sources")), "{:?}", game.said);
     auxvi_panel_stop();
     assert_eq!((tick(&mut game, DPAD, NONE, true, "a"), game.sprites, auxvi_panel_state()), (vec![], 0, 0));

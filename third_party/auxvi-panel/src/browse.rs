@@ -89,6 +89,8 @@ pub struct Library {
     asked: Vec<String>,
     /// Goes up when anything here changed.
     pub version: u32,
+    /// Goes up when some source's songs came: the songs' picture is painted anew for these, not for a source's setting.
+    songs_version: u32,
 }
 
 /// A titled row of covers on Home, as numbers of `Library::sources`.
@@ -122,10 +124,16 @@ impl Library {
         let rows = &mut self.lists[at].1;
         rows.resize(total, Song::default());
         rows.iter_mut().skip(first).zip(songs).for_each(|(row, song)| *row = song);
+        self.songs_version += 1;
         if self.lists.len() > LISTS_KEPT {
             self.lists.remove(0);
         }
         self.version += 1;
+    }
+
+    /// Another number when songs came for any source.
+    pub fn songs_version(&self) -> u32 {
+        self.songs_version
     }
 
     /// The songs of a source; None while they are not known.

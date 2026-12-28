@@ -34,7 +34,9 @@ pub struct Covers {
     bytes: usize,
     clock: u64,
     painting: u32,
-    wanted: VecDeque<Wanted>,
+    /// Asked for and not handed out yet, and which painting asked (the page, the songs' picture): each clears only its own.
+    wanted: VecDeque<(Wanted, u8)>,
+    asking: u8,
     /// Handed out by `next` and not answered yet.
     asked: Vec<Wanted>,
     /// Goes up with every cover that arrived.
@@ -44,8 +46,20 @@ pub struct Covers {
 impl Covers {
     /// The page is painted anew: covers it no longer shows need not be fetched any more.
     pub fn begin(&mut self) {
+        self.begin_for(0);
+    }
+
+    /// A painting of `who` (0 the page, 1 the songs' picture) begins: what it asked for before need not come any more;
+    /// what the other asked for still does.
+    pub fn begin_for(&mut self, who: u8) {
         self.painting += 1;
-        self.wanted.clear();
+        self.asking = who;
+        self.wanted.retain(|(_, asker)| *asker != who);
+    }
+
+    /// A painting of `who` that keeps what it asked for before (it paints the same again).
+    pub fn paint_for(&mut self, who: u8) {
+        self.asking = who;
     }
 
     /// The cover called `key` as a square of `size`.
@@ -59,15 +73,15 @@ impl Covers {
             (held.used, held.painting) = (self.clock, self.painting);
             return held.image.clone().map_or(Cover::None, Cover::Here);
         }
-        if !self.wanted.contains(&wanted) && !self.asked.contains(&wanted) {
-            self.wanted.push_back(wanted);
+        if !self.wanted.iter().any(|(known, _)| *known == wanted) && !self.asked.contains(&wanted) {
+            self.wanted.push_back((wanted, self.asking));
         }
         Cover::Coming
     }
 
     /// The next cover to be fetched.
     pub fn next(&mut self) -> Option<Wanted> {
-        let wanted = self.wanted.pop_front()?;
+        let (wanted, _) = self.wanted.pop_front()?;
         self.asked.push(wanted.clone());
         Some(wanted)
     }

@@ -25,6 +25,9 @@ typedef struct auxvi_host {
     /* Draws one sprite in this frame: the arguments of _DRAW_SCRIPT_SPRITE_WITH_UV (0x9F47B86CD5A28148). */
     void (*sprite)(void* ctx, const uint64_t* args, int count);
     void (*log)(void* ctx, const char* text);
+    /* Gives a picture back (VISE's picture_release): false when the game still holds it (asked again later). Every
+     * painting is given under a name of its own, and the ones left behind are given back with this. */
+    bool (*release)(void* ctx, uint64_t key);
 } auxvi_host;
 
 enum { AUXVI_LOCAL = 1, AUXVI_YOUTUBE = 2, AUXVI_PLEX = 3, AUXVI_SUBSONIC = 4 };

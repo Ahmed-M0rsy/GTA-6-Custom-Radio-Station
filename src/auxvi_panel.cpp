@@ -123,6 +123,11 @@ uint64_t give_picture(void*, const char* name, uint32_t w, uint32_t h, const uin
     return 0;
 }
 
+bool release_picture(void*, uint64_t key)
+{
+    return g_ui.picture_release && g_ui.picture_release(g_ui.ctx, key) == VISE_OK;
+}
+
 void draw_sprite(void*, const uint64_t* args, int count)
 {
     vise_native_ctx_v1 call{};
@@ -407,7 +412,7 @@ bool panel_start(LogFn log, const vise_host_api_v1* host, const std::wstring& di
     g_ui_ok = g_ui_off = false;
     g_ui_next = 0;
     g_covers_dir = dir + L"\\cache\\covers";
-    const auxvi_host calls{nullptr, give_picture, draw_sprite, say};
+    const auxvi_host calls{nullptr, give_picture, draw_sprite, say, release_picture};
     if (!auxvi_panel_start(&calls)) {
         LOG("library: no font in C:\\Windows\\Fonts to write with, so the wheel stays as it was");
         return false;

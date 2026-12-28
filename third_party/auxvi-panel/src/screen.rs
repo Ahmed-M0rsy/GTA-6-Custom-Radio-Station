@@ -92,7 +92,8 @@ const PIECES: usize = 1;
 /// slides the part shown, smoothly, and paints nothing anew: only nearing the end of the rows it holds is it painted
 /// again, further on (and the covers of the songs coming are asked for then, before they are in view).
 const LIST: usize = 2;
-const STRIP_ROWS: usize = 32;
+/// (30 rows are 2040 pixels: VISE draws pictures of up to 2048 a side.)
+const STRIP_ROWS: usize = 30;
 /// Painted anew when the view, going that way, comes to fewer rows than this from the picture's end.
 const STRIP_AHEAD: usize = 6;
 /// Rows kept above the view when it is painted anew going down (and below going up): what the slide still passes.
@@ -294,7 +295,7 @@ impl Screen {
         }
         if painted_for != self.painted_for || (arrived && self.page_waiting) {
             self.painted_for = painted_for;
-            covers.begin();
+            covers.begin_for(0);
             self.page_view = match &browser.detail {
                 Some(detail) => format!("source {}", detail.source),
                 None => format!("page {:?}", browser.page),
@@ -322,7 +323,7 @@ impl Screen {
             self.page_waiting = brush.waiting;
             *version += 1;
             self.page_paintings.push((*version, browser.detail.as_ref().map(|detail| detail.source.clone()), browser.page));
-            if self.page_paintings.len() > 16 {
+            if self.page_paintings.len() > 32 {
                 self.page_paintings.remove(0);
             }
         }
@@ -352,14 +353,13 @@ impl Screen {
             None => first.saturating_sub(STRIP_BEHIND).min(last_first),
         };
         let moved = held != Some(window);
-        let list_for = format!("{} {window} {} {} {accent:?}", detail.source, library.version, playing.song);
+        let list_for = format!("{} {window} {} {} {accent:?}", detail.source, library.songs_version(), playing.song);
         if list_for == self.list_for && !(arrived && self.list_waiting) {
             return;
         }
         self.list_for = list_for;
-        if moved {
-            covers.begin();   // the covers of rows gone by need not come now: those of the rows coming do
-        }
+        // The covers of rows gone by need not come now: those of the rows coming do (and the page's still do).
+        if moved { covers.begin_for(1) } else { covers.paint_for(1) }
         let Layer { canvas, version } = &mut self.layers[LIST];
         canvas.clear();
         let mut brush = Brush { canvas, fonts: &mut self.fonts, covers, accent, waiting: false };
@@ -381,12 +381,12 @@ impl Screen {
         let elapsed = now.duration_since(self.slid_at).as_secs_f32().min(0.25);
         self.slid_at = now;
         // The page the game shows now: the source open in it and its page (as the browser has them, if not known).
-        let (drawn_source, drawn_page) = self.page_paintings.iter().find(|(version, ..)| *version == self.given[PAGE]).map_or_else(
-            || (browser.detail.as_ref().map(|detail| detail.source.clone()), browser.page),
-            |(_, source, page)| (source.clone(), *page),
-        );
-        let same_source = browser.detail.as_ref().is_some_and(|detail| drawn_source.as_deref() == Some(detail.source.as_str()));
-        let same_page = browser.detail.is_none() && drawn_source.is_none() && drawn_page == browser.page;
+        // (Not known: nothing is laid over it.)
+        let drawn = self.page_paintings.iter().find(|(version, ..)| *version == self.given[PAGE]);
+        let known = drawn.is_some();
+        let (drawn_source, drawn_page) = drawn.map_or((None, None), |(_, source, page)| (source.clone(), *page));
+        let same_source = known && browser.detail.as_ref().is_some_and(|detail| drawn_source.as_deref() == Some(detail.source.as_str()));
+        let same_page = known && browser.detail.is_none() && drawn_source.is_none() && drawn_page == browser.page;
         // The list slides to where the listener is; another source starts where it is.
         let shown = match browser.detail.as_ref().filter(|_| same_source) {
             Some(detail) => {
@@ -420,7 +420,7 @@ impl Screen {
         if foot.inside {
             match browser.stop() {
                 Stop::Now => sprites.extend(nine(ROUND_AT, on_screen(NOW.map(|value| value as f32)), FOCUS)),
-                Stop::Tab if drawn_source.is_none() => over.extend(nine(RING_AT, on_screen(grown(tab_rect(&mut self.fonts, &library.pages(), drawn_page), 5)), WHITE)),
+                Stop::Tab if known && drawn_source.is_none() => over.extend(nine(RING_AT, on_screen(grown(tab_rect(&mut self.fonts, &library.pages(), drawn_page), 5)), WHITE)),
                 Stop::Button(button) if same_source => over.extend(nine(RING_AT, on_screen(grown(button_rect(button), 5)), WHITE)),
                 Stop::Row(row) if same_source => {
                     let first = shown.map_or(browser.detail.as_ref().map_or(0.0, |detail| detail.first as f32), |(_, first, _)| first);
@@ -1025,6 +1025,46 @@ mod tests {
         let red = Canvas { width: 2, height: 2, pixels: [200, 40, 40, 255].repeat(4) };
         let [r, g, b] = tone(&red);
         assert!((148..=150).contains(&r) && g == b && g < 12);
+    }
+
+    #[test]
+    fn turning_shuffle_over_keeps_the_songs_covers() {
+        let mut library = library(&[(Kind::YouTube, 1)]);
+        let mut songs = crate::browse::tests::songs(12);
+        songs.iter_mut().enumerate().for_each(|(at, song)| song.cover = format!("song{at}"));
+        library.set_songs("YouTube0", 12, 0, songs);
+        let (mut screen, mut covers) = (Screen::new().expect("a font"), Covers::default());
+        let mut browser = Browser::default();
+        browser.look();
+        browser.step(crate::browse::Way::Down, &library);
+        browser.take(&library);
+        browser.step(crate::browse::Way::Right, &library);
+        let foot = Foot { inside: true, names: Names::Xbox, ..Foot::default() };
+        let playing = Playing::default();
+        screen.panel(&browser, &library, &playing, &foot, &mut covers, WHITE);
+        while let Some((key, size)) = covers.next() {
+            covers.give(&key, size, Some(&vec![200u8; (size * size * 4) as usize]));
+        }
+        std::thread::sleep(COVERS_EVERY);
+        screen.panel(&browser, &library, &playing, &foot, &mut covers, WHITE);
+        let thumb = |screen: &Screen| {
+            let canvas = &screen.layers[LIST].canvas;
+            let at = ((8 + THUMB as usize / 2) * canvas.width as usize + 12 + THUMB as usize / 2) * 4;
+            canvas.pixels[at..at + 4].to_vec()
+        };
+        assert_eq!(thumb(&screen), [200; 4], "the first song's cover is painted");
+        let list = screen.layers[LIST].version;
+        for shuffle in [true, false, true] {
+            let mut sources = library.sources.clone();
+            sources[0].shuffle = shuffle;
+            library.set_sources(sources);
+            screen.panel(&browser, &library, &playing, &foot, &mut covers, WHITE);
+            assert!(library.songs("YouTube0").is_some(), "the songs are kept");
+            assert_eq!(thumb(&screen), [200; 4], "the cover is still painted with shuffle {shuffle}");
+            let again = covers.next();
+            assert!(again.is_none(), "nothing is fetched again: {again:?}");
+        }
+        assert_eq!(screen.layers[LIST].version, list, "the songs are not painted anew for a setting");
     }
 
     #[test]
