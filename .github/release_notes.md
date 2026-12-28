@@ -1,6 +1,23 @@
 GTA6 Custom Radio adds your own **Custom** station to GTA VI's radio wheel (PC, game version 1.0.2.1, VISE).
 Play your own music (MP3, FLAC, WAV, OGG, MP4 / M4A / AAC, WMA), YouTube / YouTube Music playlists, SoundCloud links, your Plex or Subsonic server, Spotify, Apple Music or TIDAL on it.
 
+### New in 2.2.0
+
+**Pick songs from your phone, by genre and tempo.** Built for VISE 0.9.10.
+
+**New**
+
+- **Songs on the phone page.** The songs of each source, with a search. Tap one to play it now, or let it play next; songs you add come in order and are listed under **Playing next**. Radio streams and music apps have no list.
+- **Links on the phone page.** Add a YouTube, YouTube Music or SoundCloud link, remove one, or try one that failed again, without leaving the game.
+- **Genre and tempo (BPM) of songs**, with filters for both. The tempo is worked out on your PC, once a song is downloaded. The genre comes from the file's tag. YouTube tells none: **Controls → Look up genres** (`song_genres`, off by default) looks those songs up by sending their title and artist to Apple's iTunes Search, a few songs a minute.
+
+See [Phone remote](https://github.com/Ahmed-M0rsy/GTA-6-Custom-Radio-Station/blob/v2.2.0/README.md#phone-remote).
+
+**Installing or updating:** Close the game, download **`GTA6-Custom-Radio.zip`** below, extract the whole ZIP and run `Install-GTA6-Custom-Radio.cmd` **from the extracted folder**. (The installer on its own downloads the original project's newest version, without these changes.) Choose **[1] Install / Update**, then **[2] Custom Radio only** at the VISE prompt if you already have VISE. Your music, settings and links stay in place.
+
+<details>
+<summary>Previous release (2.1.0)</summary>
+
 ### New in 2.1.0
 
 **Control the radio from your phone, and the settings page on LarpMoreBetter.** Built for VISE 0.9.10; also tried in the game on VISE 1.0.1.
@@ -15,7 +32,7 @@ Play your own music (MP3, FLAC, WAV, OGG, MP4 / M4A / AAC, WMA), YouTube / YouTu
 - **LarpMoreBetter: Custom Radio Settings opens as the game's own page again.** The runner changes the Settings page itself, so the radio showed its small Windows panel instead. Both now work together.
 - **The small settings panel's tab list didn't react to the mouse.** It does now, and the panel is a little taller.
 
-**Installing or updating:** Close the game, download **`GTA6-Custom-Radio.zip`** below, extract the whole ZIP and run `Install-GTA6-Custom-Radio.cmd` **from the extracted folder**. (The installer on its own downloads the original project's newest version, without these changes.) Choose **[1] Install / Update**, then **[2] Custom Radio only** at the VISE prompt if you already have VISE. Your music, settings and links stay in place.
+</details>
 
 <details>
 <summary>Previous release (2.0.4)</summary>
