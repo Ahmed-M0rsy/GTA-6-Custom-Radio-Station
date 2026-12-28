@@ -50,6 +50,7 @@
 #include "level.hpp"
 #include "lyrics.hpp"
 #include "cover_art.hpp"
+#include "server_music.hpp"
 #include "wheel_hold.hpp"
 #include "auxvi_panel.hpp"
 
@@ -2577,7 +2578,7 @@ void find_extra_stations(const std::wstring& dir, const std::vector<AutoSource>&
     }
     for (auto& s : found) {
         s.hash = station_joaat("VIP_RADIO_CUSTOM" + std::to_string(s.id));
-        for (const wchar_t* f : {L"logo.png", L"logo.jpg", L"logo.jpeg", L"logo.bmp"}) {
+        for (const wchar_t* f : {L"logo.png", L"logo.jpg", L"logo.jpeg", L"logo.bmp", L"logo-from-songs.jpg"}) {
             const std::wstring p = s.dir + L"\\" + f;
             if (GetFileAttributesW(p.c_str()) != INVALID_FILE_ATTRIBUTES) { s.logo = p; break; }
         }
@@ -4331,6 +4332,92 @@ void library_tick(bool wheel_open, bool focused, float fade, const std::function
     }
 }
 
+// #171 for your stations that play a list (a YouTube link): no logo.png and no logo-from-songs.jpg yet, so once the
+// list is read, the first song's YouTube picture (the middle of it: the cover between the bars) becomes the station's
+// logo-from-songs.jpg and goes on its place on the wheel at once. One download at a time, on a thread of its own.
+std::thread g_list_logo_thread;
+std::atomic<bool> g_list_logo_quit{false};
+std::atomic<bool> g_list_logo_busy{false};   // a download is on its way (the tick never waits for it)
+std::mutex g_list_logo_mu;
+std::vector<std::pair<int, std::wstring>> g_list_logo_done;   // (station, file), for the game tick
+
+void list_logo_fetch(int x, std::wstring dir, std::string id, std::string name)
+{
+    const std::wstring out = dir + L"\\logo-from-songs.jpg", tmp = dir + L"\\logo-from-songs.download";
+    server::Get get;
+    get.url = "https://i.ytimg.com/vi/" + id + "/hqdefault.jpg";
+    get.receive_ms = 15000;
+    get.quit = &g_list_logo_quit;
+    const unsigned long status = server::http_get(get, nullptr, tmp);
+    bool ok = false;
+    if (status == 200) {
+        const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+        std::vector<uint8_t> rgba;
+        constexpr int kSide = 256;
+        if (fm::cover_square_picture(tmp, kSide, 0.75f, rgba) && rgba.size() == size_t(kSide) * kSide * 4) {
+            const std::string jpeg = fm::picture_square_jpeg(rgba, kSide, kSide, kSide);
+            if (!jpeg.empty())
+                if (FILE* f = _wfopen(out.c_str(), L"wb")) {
+                    ok = fwrite(jpeg.data(), 1, jpeg.size(), f) == jpeg.size();
+                    ok = fclose(f) == 0 && ok;
+                    if (!ok) DeleteFileW(out.c_str());
+                }
+        }
+        if (SUCCEEDED(com)) CoUninitialize();
+    }
+    DeleteFileW(tmp.c_str());
+    if (ok) {
+        std::lock_guard<std::mutex> lk(g_list_logo_mu);
+        g_list_logo_done.emplace_back(x, out);
+    } else {
+        logf("stations: \"%s\": couldn't get its first song's picture from YouTube (HTTP %lu); it keeps Custom's logo",
+             name.c_str(), status);
+    }
+    g_list_logo_busy = false;
+}
+
+void list_logos_tick()
+{
+    static unsigned long long s_next = 0;
+    static bool s_tried[fm::kMaxExtraStations] = {};
+    const unsigned long long now = GetTickCount64();
+    {
+        std::vector<std::pair<int, std::wstring>> done;
+        {
+            std::lock_guard<std::mutex> lk(g_list_logo_mu);
+            done.swap(g_list_logo_done);
+        }
+        for (auto& [x, file] : done) {
+            if (x < 0 || x >= (int)g_extras.size()) continue;
+            g_extras[(size_t)x].logo = file;
+            if (x + 1 < (int)g_station_logo_files.size()) g_station_logo_files[(size_t)x + 1] = file;
+            fm::logo_station_file(x + 1, file);
+            logf("stations: \"%s\" has no logo.png; its logo is its first song's cover (logo-from-songs.jpg)",
+                 g_extras[(size_t)x].name.c_str());
+        }
+    }
+    if (now < s_next || !g_cfg.wheel_mode || g_list_logo_busy) return;
+    s_next = now + 2000;
+    for (size_t x = 0; x < g_extras.size() && x < fm::kMaxExtraStations; ++x) {
+        ExtraStation& st = g_extras[x];
+        if (s_tried[x] || !st.logo.empty() || !g_xeng[x] || !st.members.empty()) continue;
+        const ExtraStation::LibSource* yt = nullptr;
+        for (const auto& l : st.lib) if (l.kind == AUXVI_YOUTUBE) yt = &l;
+        if (!yt) { s_tried[x] = true; continue; }
+        const auto tracks = g_xeng[x]->track_list(yt->source);
+        if (!tracks || tracks->empty()) continue;   // its list isn't read yet
+        const std::string id = (*tracks)[0].id;
+        s_tried[x] = true;
+        if (id.empty() || id.size() > 16 ||
+            id.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_") != std::string::npos)
+            continue;   // (a SoundCloud song or another kind of id: no YouTube picture)
+        if (g_list_logo_thread.joinable()) g_list_logo_thread.join();   // finished (not busy): at once
+        g_list_logo_busy = true;
+        g_list_logo_thread = std::thread(list_logo_fetch, int(x), st.dir, id, st.name);
+        break;   // one at a time
+    }
+}
+
 void VISE_CALL on_tick(void*, double dt)
 {
     flush_log_to_host();
@@ -4342,6 +4429,7 @@ void VISE_CALL on_tick(void*, double dt)
             if (i < g_extras.size() && g_xeng[i]->media_source(g_xeng[i]->station_index())) g_xeng[i]->request_media();   // its app: it is the source
         }
     if (g_game_sound) fm::real_station_tick();
+    if (!g_extras.empty()) list_logos_tick();
     if (g_world_dirty.exchange(false) && g_game_sound) apply_world_own();   // world settings from the Stations page
     update_world_apps();
 
@@ -6445,6 +6533,8 @@ VISE_PLUGIN_SHUTDOWN(const vise_host_api_v1* host)
     fm::overlay_unbind_vise_hud();
     if (g_tick_registered) g_host.unregister_tick(g_tick);
     fm::panel_stop();
+    g_list_logo_quit = true;
+    if (g_list_logo_thread.joinable()) g_list_logo_thread.join();
     fm::radio_volume_set(1.0f);
     g_game_vol_applied = -1;
     g_tick_registered = false;

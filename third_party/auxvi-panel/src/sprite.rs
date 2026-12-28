@@ -11,9 +11,10 @@ use crate::Host;
 /// the game at once, while the frame that draws from it may still be on its way to the screen: one runner then fell
 /// over in its own drawing. So a new painting goes into a picture the game is not drawing from, and the ones behind a
 /// name take turns.
-const TURNS: usize = 3;
-/// A picture is given anew only when nothing was drawn from it for this long: several frames at any rate.
-const REST: Duration = Duration::from_millis(300);
+const TURNS: usize = 4;
+/// A picture is given anew only when nothing was drawn from it for this long: several frames at any rate. (With four
+/// turns this still lets a list scroll at the stick's pace: each step is a new painting.)
+const REST: Duration = Duration::from_millis(180);
 /// A picture behind a name that is no longer the one drawn from, left alone for this long, is given again as a few
 /// pixels: three whole pictures behind the panel's page would be three times its video memory.
 const SPARE: Duration = Duration::from_secs(1);

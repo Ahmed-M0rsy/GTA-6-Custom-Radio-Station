@@ -94,6 +94,8 @@ bool logo_pictures_failed();
 // (0: none), or nothing when this VISE has no game UI pictures. A picture VISE can't take (all its picture places in
 // use) shows Custom's logo instead.
 std::vector<uint64_t> logo_pictures_stations(LogFn log, const std::vector<std::wstring>& logos);
+// A logo found for station n (1 = your first) while the game runs: its place on the wheel shows it from now on.
+void logo_station_file(int station, const std::wstring& file);
 // From the game's script thread, every tick: whether the off picture should show now. Does nothing until VISE's
 // game UI is there; checks 4 times a second.
 void logo_off_tick(double dt, bool off);
