@@ -104,6 +104,7 @@ pub struct CFrame {
     hints: *const CHint,
     hint_count: i32,
     volume: f32,
+    back_quieter: bool,
 }
 
 #[repr(C)]
@@ -134,7 +135,7 @@ struct Panel {
     foot: Foot,
     accent: [u8; 4],
     /// The game's pictures of the page and of the pieces, and the version of each the game has.
-    pictures: [(Pictures, u32); 2],
+    pictures: [(Pictures, u32); 3],
     /// The song picked last, until it plays.
     starting: Option<(String, String, Instant)>,
     /// How the game can be told of the pad: known once the panel was to be shown. And whether it was said that it can't.
@@ -177,7 +178,7 @@ unsafe fn list<'a, T>(from: *const T, count: i32) -> &'a [T] {
 
 impl Panel {
     fn new(host: Host) -> Option<Panel> {
-        let pictures = [(Pictures::new("auxvi_panel_page"), 0), (Pictures::new("auxvi_panel_pieces"), 0)];
+        let pictures = [(Pictures::new("auxvi_panel_page"), 0), (Pictures::new("auxvi_panel_pieces"), 0), (Pictures::new("auxvi_panel_list"), 0)];
         Some(Panel { host, screen: Screen::new()?, library: Library::default(), browser: Browser::default(), stay: Stay::default(), pad: Default::default(), covers: Covers::default(), playing: Playing::default(), foot: Foot::default(), accent: [255; 4], pictures, starting: None, served: None, said_unserved: false, shown_at: None, said_shown: false, asked: Vec::new() })
     }
 
@@ -242,6 +243,7 @@ impl Panel {
         self.asked.clear();
         let keyboard = Names::of(frame.buttons) == Names::Keyboard;
         let wheel = frame.wheel && self.serves(keyboard);
+        self.stay.quieter = frame.back_quieter;
         let acts = self.stay.frame(&mut self.browser, &self.library, &self.pad, wheel, frame.tuned, now);
         if !self.tell_the_game(keyboard) {
             self.stay = Stay::default();
@@ -297,26 +299,31 @@ impl Panel {
         // Picked, and not playing yet: said in the foot, as the card on the left still shows the song before.
         self.starting = self.starting.take().filter(|(before, _, until)| now < *until && (*before == self.playing.song || self.playing.song.is_empty()));
         self.foot.inside = self.stay.is_inside();
+        self.foot.quieter = self.stay.quieter;
+        self.foot.in_source = self.browser.detail.is_some();
         if let Some((_, title, _)) = &self.starting
             && self.foot.said.is_empty()
         {
             self.foot.said = format!("Starting {title}...");
         }
         let before = self.screen.layers[0].version;
-        let sprites = self.screen.panel(&self.browser, &self.library, &self.playing, &self.foot, &mut self.covers, self.accent);
+        self.screen.paint(&self.browser, &self.library, &self.playing, &self.foot, &mut self.covers, self.accent);
         let painted = now.elapsed();
-        for (layer, (pictures, given)) in self.screen.layers.iter().zip(&mut self.pictures) {
+        for (number, (layer, (pictures, given))) in self.screen.layers.iter().zip(&mut self.pictures).enumerate() {
             // Not taken now: what the game holds stays on the screen and the painting is offered again.
             if *given != layer.version && pictures.set(&self.host, layer.canvas.width, layer.canvas.height, &layer.canvas.pixels) {
                 *given = layer.version;
             }
+            self.screen.given[number] = *given;
         }
+        // Drawn from what the game holds now: the part of the songs it shows is that of the picture it has.
+        let sprites = self.screen.sprites(&self.browser, &self.library, &self.playing, &self.foot, self.accent);
         if !self.said_shown && self.screen.layers[0].version != before {
             self.said_shown = true;
             let milliseconds = |time: Duration| time.as_secs_f32() * 1000.0;
             self.host.say(&format!("shown under the wheel: {} sources, painted in {:.1} ms, given to the game in {:.1} ms{}", self.library.sources.len(), milliseconds(painted), milliseconds(now.elapsed() - painted), if self.pictures[0].1 == 0 { " (not taken yet)" } else { "" }));
         }
-        let held = [self.pictures[0].0.current(), self.pictures[1].0.current()];
+        let held = [self.pictures[0].0.current(), self.pictures[1].0.current(), self.pictures[2].0.current()];
         // The panel is laid out for 16 to 9: on a wider game it keeps its shape in the middle.
         let shape = if shape > 0.1 { shape } else { WIDTH / HEIGHT } / (WIDTH / HEIGHT);
         let (across, down) = if shape >= 1.0 { (1.0 / shape, 1.0) } else { (1.0, shape) };

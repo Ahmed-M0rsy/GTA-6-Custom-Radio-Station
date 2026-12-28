@@ -4275,6 +4275,8 @@ void library_tick(bool wheel_open, bool focused, float fade, const std::function
         t.pos_s = np.pos_s;
         t.len_s = np.len_s;
         t.volume = (float)e.volume() / 100.f;
+        // B is the wheel's volume down in this mod's controls: then it is in the library too, out of a playlist.
+        t.back_quieter = g_cfg.wheel_volume && g_cfg.pad_wheel_vol_down == XINPUT_GAMEPAD_B;
         int of = -1;
         double pos = 0;
         if (!e.now_song(of, t.song, pos) || of != source) t.song.clear();

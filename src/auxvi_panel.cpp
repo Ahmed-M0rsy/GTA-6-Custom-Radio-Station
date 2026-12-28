@@ -575,6 +575,7 @@ std::vector<PanelAsk> panel_tick(const PanelTick& t)
     f.hints = hints.data();
     f.hint_count = (int)hints.size();
     f.volume = t.volume;
+    f.back_quieter = t.back_quieter;
     auxvi_asked out[8];
     const int n = auxvi_panel_tick(&f, out, (int)std::size(out));
     if (auxvi_panel_state()) g_wake.notify_one();   // the covers it wants now

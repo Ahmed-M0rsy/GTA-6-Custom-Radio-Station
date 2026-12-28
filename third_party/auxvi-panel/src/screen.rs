@@ -88,6 +88,17 @@ const COVERS_EVERY: Duration = Duration::from_millis(250);
 
 const PAGE: usize = 0;
 const PIECES: usize = 1;
+/// The songs of an opened source: a tall picture of many rows, of which the panel shows a part. Moving through the list
+/// slides the part shown, smoothly, and paints nothing anew: only nearing the end of the rows it holds is it painted
+/// again, further on (and the covers of the songs coming are asked for then, before they are in view).
+const LIST: usize = 2;
+const STRIP_ROWS: usize = 32;
+/// Painted anew when the view, going that way, comes to fewer rows than this from the picture's end.
+const STRIP_AHEAD: usize = 6;
+/// Rows kept above the view when it is painted anew going down (and below going up): what the slide still passes.
+const STRIP_BEHIND: usize = 4;
+/// How quickly the list slides to where the listener is: the part left goes by e in this long.
+const SLIDE: f32 = 0.055;
 
 /// A picture the game is to hold. `version` goes up when it was painted anew.
 pub struct Layer {
@@ -160,6 +171,10 @@ impl Names {
 pub struct Foot {
     /// The listener is in the panel; else the wheel is held open, and how to go in is said.
     pub inside: bool,
+    /// B lowers the volume (as on the wheel) wherever the listener is but in a source's songs; held, it closes.
+    pub quieter: bool,
+    /// A source is open.
+    pub in_source: bool,
     pub names: Names,
     /// What the wheel's own buttons do in this mod: the action, then the buttons.
     pub wheel: Vec<[String; 2]>,
@@ -169,7 +184,22 @@ pub struct Foot {
 
 pub struct Screen {
     fonts: Fonts,
-    pub layers: [Layer; 2],
+    pub layers: [Layer; 3],
+    /// The version of each layer the game holds now (set when it took a painting).
+    pub given: [u32; 3],
+    /// What the songs' picture was last painted for, and whether a cover in it was still on its way.
+    list_for: String,
+    list_waiting: bool,
+    /// Whether a cover on the page was still on its way.
+    page_waiting: bool,
+    /// The paintings of the songs' picture of late: its version, the source, and the first row it holds.
+    list_windows: Vec<(u32, String, usize)>,
+    /// The browser's first row in view when the songs' picture was last looked at.
+    list_last_first: usize,
+    /// The first row in view, sliding to the browser's, and for which source; when the slide was last moved on.
+    shown: f32,
+    shown_source: String,
+    slid_at: Instant,
     /// What the panel was last painted for.
     painted_for: String,
     covers_seen: u32,
@@ -185,6 +215,8 @@ struct Brush<'a> {
     fonts: &'a mut Fonts,
     covers: &'a mut Covers,
     accent: Color,
+    /// A cover painted was still on its way: painted again when covers come.
+    waiting: bool,
 }
 
 impl Screen {
@@ -194,38 +226,76 @@ impl Screen {
         let mut pieces = Canvas::new(PARTS[0], PARTS[1]);
         paint_pieces(&mut pieces, &mut fonts);
         let page = Canvas { width: PANEL[0], height: PANEL[1], pixels: Vec::new() };
-        Some(Screen { fonts, layers: [Layer { canvas: page, version: 0 }, Layer { canvas: pieces, version: 1 }], painted_for: String::new(), covers_seen: 0, covers_at: Instant::now(), painted_page: None })
+        let list = Canvas { width: (RIGHT - LEFT) as u32, height: STRIP_ROWS as u32 * ROW as u32, pixels: Vec::new() };
+        Some(Screen {
+            fonts,
+            layers: [Layer { canvas: page, version: 0 }, Layer { canvas: pieces, version: 1 }, Layer { canvas: list, version: 0 }],
+            given: [0; 3],
+            list_for: String::new(),
+            list_waiting: false,
+            page_waiting: false,
+            list_windows: Vec::new(),
+            list_last_first: 0,
+            shown: 0.0,
+            shown_source: String::new(),
+            slid_at: Instant::now(),
+            painted_for: String::new(),
+            covers_seen: 0,
+            covers_at: Instant::now(),
+            painted_page: None,
+        })
     }
 
     /// The panel is put away for a while: its page is let go and painted anew when it is next shown.
     pub fn rest(&mut self) {
         self.layers[PAGE].canvas.rest();
+        self.layers[LIST].canvas.rest();
         self.painted_for.clear();
+        self.list_for.clear();
+        self.list_windows.clear();
+        self.given = [0; 3];
     }
 
-    /// The panel under the wheel. Moving within what is in view paints nothing anew.
+    /// The panel under the wheel, painted and drawn at once (the game taking every painting).
+    #[cfg(test)]
     pub fn panel(&mut self, browser: &Browser, library: &Library, playing: &Playing, foot: &Foot, covers: &mut Covers, accent: Color) -> Vec<Sprite> {
+        self.paint(browser, library, playing, foot, covers, accent);
+        self.given = [self.layers[0].version, self.layers[1].version, self.layers[2].version];
+        self.sprites(browser, library, playing, foot, accent)
+    }
+
+    /// The first row of the songs' picture the game holds now, if it holds one of this source.
+    fn given_window(&self, source: &str) -> Option<usize> {
+        self.list_windows.iter().find(|(version, of, _)| *version == self.given[LIST] && of == source).map(|(.., first)| *first)
+    }
+
+    /// Paints what changed: the page when what it shows changed, the songs' picture when the listener nears its end.
+    /// Moving within what is in view paints nothing anew.
+    pub fn paint(&mut self, browser: &Browser, library: &Library, playing: &Playing, foot: &Foot, covers: &mut Covers, accent: Color) {
         let shelves = if browser.page.is_none() { library.home() } else { Vec::new() };
         let cards = library.cards(browser.page);
-        let (on_shelf, on_slot) = shelf_of(&shelves, browser.at);
+        let (on_shelf, _) = shelf_of(&shelves, browser.at);
         let scroll = scrolled(&shelves, on_shelf);
+        // In a source the page holds its head, not its songs: what is known of them is only counted.
         let view = match &browser.detail {
-            Some(detail) => format!("{} {}", detail.source, detail.first),
-            None if browser.page.is_none() => format!("home {scroll}"),
-            None => format!("{:?} {}", browser.page, browser.first_row),
+            Some(detail) => format!("{} {:?} {:?}", detail.source, library.songs(&detail.source).map(<[Song]>::len), library.source(&detail.source)),
+            None if browser.page.is_none() => format!("home {scroll} {}", library.version),
+            None => format!("{:?} {} {}", browser.page, browser.first_row, library.version),
         };
         let take = browser.take_word(playing.paused);
-        let painted_for = format!("{view} {} {:?} {foot:?} {take} {} {accent:?}", library.version, (&playing.title, &playing.by, &playing.from, &playing.song, &playing.cover, playing.state()), browser.back_word());
-        // Covers that arrived are painted now and then, not one by one.
+        let painted_for = format!("{view} {:?} {foot:?} {take} {} {accent:?}", (&playing.title, &playing.by, &playing.from, &playing.cover, playing.shuffle, playing.state()), browser.back_word());
+        // Covers that arrived are painted now and then, not one by one, and only where one was missing.
         let arrived = covers.version != self.covers_seen && self.covers_at.elapsed() >= COVERS_EVERY;
-        if painted_for != self.painted_for || arrived {
-            self.painted_for = painted_for;
+        if arrived {
             (self.covers_seen, self.covers_at) = (covers.version, Instant::now());
+        }
+        if painted_for != self.painted_for || (arrived && self.page_waiting) {
+            self.painted_for = painted_for;
             covers.begin();
             self.painted_page = browser.page;
             let Layer { canvas, version } = &mut self.layers[PAGE];
             canvas.clear();
-            let mut brush = Brush { canvas, fonts: &mut self.fonts, covers, accent };
+            let mut brush = Brush { canvas, fonts: &mut self.fonts, covers, accent, waiting: false };
             brush.now(playing);
             match browser.detail.as_ref().and_then(|detail| Some((detail, library.source(&detail.source)?))) {
                 Some((detail, source)) => brush.detail(detail, source, library, playing),
@@ -243,8 +313,88 @@ impl Screen {
                 }
             }
             brush.foot(foot, take, browser.back_word());
+            self.page_waiting = brush.waiting;
             *version += 1;
         }
+        self.paint_list(browser, library, playing, covers, accent, arrived);
+    }
+
+    /// The songs' picture: painted anew for another source or list, for the song playing, for covers that came, and
+    /// when the listener's view nears either end of the rows it holds (then from further on).
+    fn paint_list(&mut self, browser: &Browser, library: &Library, playing: &Playing, covers: &mut Covers, accent: Color, arrived: bool) {
+        let Some(detail) = &browser.detail else {
+            return;
+        };
+        let Some(songs) = library.songs(&detail.source).filter(|songs| !songs.is_empty()) else {
+            return;
+        };
+        let count = songs.len();
+        let last_first = count.saturating_sub(STRIP_ROWS);
+        let first = detail.first;
+        // Only the end the view goes to is looked at: painted anew, the picture has few rows behind the view.
+        let last = std::mem::replace(&mut self.list_last_first, first);
+        let held = self.list_windows.last().filter(|(_, of, _)| *of == detail.source).map(|(.., at)| *at);
+        let window = match held {
+            Some(at) if first < at || first + LIST_ROWS > at + STRIP_ROWS => first.saturating_sub(STRIP_BEHIND).min(last_first),
+            Some(at) if first > last && first + LIST_ROWS + STRIP_AHEAD > at + STRIP_ROWS && at < last_first => first.saturating_sub(STRIP_BEHIND).min(last_first),
+            Some(at) if first < last && first < at + STRIP_AHEAD && at > 0 => (first + LIST_ROWS + STRIP_BEHIND).saturating_sub(STRIP_ROWS).min(last_first),
+            Some(at) => at,
+            None => first.saturating_sub(STRIP_BEHIND).min(last_first),
+        };
+        let moved = held != Some(window);
+        let list_for = format!("{} {window} {} {} {accent:?}", detail.source, library.version, playing.song);
+        if list_for == self.list_for && !(arrived && self.list_waiting) {
+            return;
+        }
+        self.list_for = list_for;
+        if moved {
+            covers.begin();   // the covers of rows gone by need not come now: those of the rows coming do
+        }
+        let Layer { canvas, version } = &mut self.layers[LIST];
+        canvas.clear();
+        let mut brush = Brush { canvas, fonts: &mut self.fonts, covers, accent, waiting: false };
+        brush.rows(&songs[window..(window + STRIP_ROWS).min(count)], playing);
+        self.list_waiting = brush.waiting;
+        *version += 1;
+        self.list_windows.push((*version, detail.source.clone(), window));
+        if self.list_windows.len() > 8 {
+            self.list_windows.remove(0);
+        }
+    }
+
+    /// The sprites of this frame, of the paintings the game holds.
+    pub fn sprites(&mut self, browser: &Browser, library: &Library, playing: &Playing, foot: &Foot, accent: Color) -> Vec<Sprite> {
+        let shelves = if browser.page.is_none() { library.home() } else { Vec::new() };
+        let (on_shelf, on_slot) = shelf_of(&shelves, browser.at);
+        let scroll = scrolled(&shelves, on_shelf);
+        let now = Instant::now();
+        let elapsed = now.duration_since(self.slid_at).as_secs_f32().min(0.25);
+        self.slid_at = now;
+        // The list slides to where the listener is; another source starts where it is.
+        let shown = match &browser.detail {
+            Some(detail) => {
+                let target = detail.first as f32;
+                if self.shown_source != detail.source || (self.shown - target).abs() > 2.0 * STRIP_ROWS as f32 {
+                    self.shown_source.clone_from(&detail.source);
+                    self.shown = target;
+                }
+                self.shown += (target - self.shown) * (1.0 - (-elapsed / SLIDE).exp());
+                if (target - self.shown).abs() < 0.01 {
+                    self.shown = target;
+                }
+                // Only what the picture the game holds has can be shown.
+                let window = self.given_window(&detail.source);
+                let count = library.songs(&detail.source).map_or(0, <[Song]>::len);
+                window.map(|at| {
+                    let room = count.min(at + STRIP_ROWS).saturating_sub(at).saturating_sub(LIST_ROWS) as f32;
+                    (at, self.shown.clamp(at as f32, at as f32 + room.max(0.0)), count)
+                })
+            }
+            None => {
+                self.shown_source.clear();
+                None
+            }
+        };
 
         let on_screen = |[x, y, w, h]: [f32; 4]| [PANEL_AT[0] + x, PANEL_AT[1] + y, w, h];
         let whole = on_screen([0.0, 0.0, PANEL[0] as f32, PANEL[1] as f32]);
@@ -255,7 +405,14 @@ impl Screen {
                 Stop::Now => sprites.extend(nine(ROUND_AT, on_screen(NOW.map(|value| value as f32)), FOCUS)),
                 Stop::Tab => over.extend(nine(RING_AT, on_screen(grown(tab_rect(&mut self.fonts, &library.pages(), self.painted_page), 5)), WHITE)),
                 Stop::Button(button) => over.extend(nine(RING_AT, on_screen(grown(button_rect(button), 5)), WHITE)),
-                Stop::Row(row) => sprites.extend(nine(ROUND_AT, on_screen(row_rect(row.saturating_sub(browser.detail.as_ref().map_or(0, |detail| detail.first)))), FOCUS)),
+                Stop::Row(row) => {
+                    let first = shown.map_or(browser.detail.as_ref().map_or(0.0, |detail| detail.first as f32), |(_, first, _)| first);
+                    let [x, y, w, h] = row_at(row as f32 - first);
+                    let (top, bottom) = (y.max(LIST_TOP as f32), (y + h).min((LIST_TOP + LIST_ROWS as i32 * ROW) as f32));
+                    if bottom - top >= 8.0 {
+                        sprites.extend(nine(ROUND_AT, on_screen([x, top, w, bottom - top]), FOCUS));
+                    }
+                }
                 Stop::Card(at) => {
                     // At the foot of the cover: what A does here.
                     let ([x, y, w, h], pad, cover) = match browser.page {
@@ -268,6 +425,20 @@ impl Screen {
             }
         }
         sprites.push(Sprite { layer: PAGE, area: whole, color: WHITE, part: [0.0, 0.0, 1.0, 1.0] });
+        if let Some((at, first, count)) = shown {
+            // The part of the songs' picture in view, and a bar at its right of where that is in the list.
+            let height = STRIP_ROWS as f32 * ROW as f32;
+            let view = (LIST_ROWS as i32 * ROW) as f32;
+            let top = (first - at as f32) * ROW as f32 / height;
+            sprites.push(Sprite { layer: LIST, area: on_screen([LEFT as f32, LIST_TOP as f32, (RIGHT - LEFT) as f32, view]), color: WHITE, part: [0.0, top, 1.0, top + view / height] });
+            if count > LIST_ROWS {
+                let track = view - 4.0;
+                let thumb = (track * LIST_ROWS as f32 / count as f32).max(28.0);
+                let along = (first / (count - LIST_ROWS) as f32).clamp(0.0, 1.0);
+                sprites.push(piece(BLOCK, on_screen([(RIGHT + 5) as f32, LIST_TOP as f32, 3.0, track]), CHIP));
+                sprites.push(piece(BLOCK, on_screen([(RIGHT + 5) as f32, LIST_TOP as f32 + (track - thumb) * along, 3.0, thumb]), GREY));
+            }
+        }
         sprites.extend(over);
         if !playing.is_empty() && playing.length > 0.0 {
             let [x, y, w, _] = on_screen([(NOW[0] + NOW_PAD) as f32, NOW_BAR as f32, NOW_COVER as f32, 0.0]);
@@ -380,7 +551,12 @@ fn home_rect(shelves: &[Shelf], shelf: usize, slot: usize, scroll: i32) -> [f32;
 }
 
 fn row_rect(slot: usize) -> [f32; 4] {
-    [LEFT as f32, (LIST_TOP + slot as i32 * ROW) as f32, (RIGHT - LEFT) as f32, (ROW - 4) as f32]
+    row_at(slot as f32)
+}
+
+/// A row that may be between two places, as the list slides.
+fn row_at(slot: f32) -> [f32; 4] {
+    [LEFT as f32, LIST_TOP as f32 + slot * ROW as f32, (RIGHT - LEFT) as f32, (ROW - 4) as f32]
 }
 
 fn page_name(page: Option<Kind>) -> &'static str {
@@ -448,7 +624,10 @@ impl Brush<'_> {
         let side = size as i32;
         match self.covers.get(key, size) {
             Cover::Here(image) => self.canvas.image(&image, x, y, radius),
-            Cover::Coming => self.canvas.round([x, y, side, side], radius, NO_COVER),
+            Cover::Coming => {
+                self.waiting = true;
+                self.canvas.round([x, y, side, side], radius, NO_COVER);
+            }
             Cover::None => {
                 let [r, g, b] = own_colour(name);
                 self.canvas.round([x, y, side, side], radius, [r, g, b, 255]);
@@ -589,13 +768,15 @@ impl Brush<'_> {
             let words = if songs.is_some() { "Nothing in here" } else { "Loading..." };
             return self.canvas.text_mid(self.fonts, Face::Regular, 22.0, (LEFT + RIGHT) as f32 / 2.0, (LIST_TOP + 120) as f32, GREY, words);
         };
-        // Which rows are in view is painted, so the place is said by those rows, not by the one the listener is on.
-        if songs.len() > LIST_ROWS {
-            let shown = format!("{} - {} of {}", detail.first + 1, (detail.first + LIST_ROWS).min(songs.len()), songs.len());
-            self.canvas.text_right(self.fonts, Face::Regular, 16.0, RIGHT as f32, (BUTTON_TOP + BUTTON[1] + 30) as f32, GREY, &shown);
-        }
-        for (slot, song) in songs.iter().skip(detail.first).take(LIST_ROWS).enumerate() {
-            let [x, y, w, _] = rect(row_rect(slot));
+        // The songs themselves are in a picture of their own (`rows`), slid as the listener moves.
+        let _ = (detail, songs);
+    }
+
+    /// Songs one under the other from the top of the songs' picture, as many as it holds.
+    fn rows(&mut self, songs: &[Song], playing: &Playing) {
+        let accent = self.accent;
+        for (slot, song) in songs.iter().take(STRIP_ROWS).enumerate() {
+            let (x, y, w) = (0, slot as i32 * ROW, RIGHT - LEFT);
             let ink = if !song.id.is_empty() && song.id == playing.song { accent } else { WHITE };
             self.cover(&song.cover, &song.title, x + 12, y + 8, THUMB, 4.0);
             let mut right = (x + w - 20) as f32;
@@ -730,7 +911,12 @@ fn entries(foot: &Foot, take: &str, back: &str) -> Vec<(Vec<String>, String)> {
     let _ = (x, y, left, right, up, lower);
     // Inside, the stick, A and B are the panel's; every other button does what the mod's controls say it does on the
     // wheel, so those are listed as the mod has them (the ones on A, B or the right stick can't be used in here).
-    let mut entries = if foot.inside { vec![part(&[stick], "Move"), part(&[a], take), part(&[b], back)] } else { vec![part(&[down], "Browse")] };
+    let mut entries = match foot.inside {
+        // Out of a source B is the wheel's volume down, as the mod has it; held, it closes the library.
+        true if foot.quieter && !foot.in_source => vec![part(&[stick], "Move"), part(&[a], take), part(&[b], "Volume down"), part(&[b], "Close (hold)")],
+        true => vec![part(&[stick], "Move"), part(&[a], take), part(&[b], back)],
+        false => vec![part(&[down], "Browse")],
+    };
     let taken = |buttons: &str| foot.inside && buttons.split(' ').any(|word| word == a || word == b || word.starts_with("R-stick") || word == "I" || word == "J" || word == "K" || word == "L");
     entries.extend(foot.wheel.iter().filter(|[_, buttons]| !taken(buttons)).map(|[does, buttons]| {
         // "RB + A" and "LB / RB" as their buttons, with the word between them.
@@ -809,6 +995,40 @@ mod tests {
         let red = Canvas { width: 2, height: 2, pixels: [200, 40, 40, 255].repeat(4) };
         let [r, g, b] = tone(&red);
         assert!((148..=150).contains(&r) && g == b && g < 12);
+    }
+
+    #[test]
+    fn going_down_a_long_list_slides_it_and_paints_it_anew_only_near_its_end() {
+        let mut library = library(&[(Kind::Local, 1)]);
+        library.set_songs("Local0", 200, 0, crate::browse::tests::songs(200));
+        let (mut screen, mut covers) = (Screen::new().expect("a font"), Covers::default());
+        let mut browser = Browser::default();
+        browser.look();
+        browser.step(crate::browse::Way::Down, &library);
+        browser.take(&library);
+        let foot = Foot { inside: true, names: Names::Xbox, ..Foot::default() };
+        let playing = Playing::default();
+        browser.step(crate::browse::Way::Down, &library);
+        screen.panel(&browser, &library, &playing, &foot, &mut covers, WHITE);
+        let (page, list) = (screen.layers[PAGE].version, screen.layers[LIST].version);
+        for _ in 0..100 {
+            browser.step(crate::browse::Way::Down, &library);
+            let sprites = screen.panel(&browser, &library, &playing, &foot, &mut covers, WHITE);
+            assert!(sprites.iter().any(|sprite| sprite.layer == LIST), "the songs are drawn");
+            let window = screen.given_window("Local0").unwrap();
+            let first = browser.detail.as_ref().unwrap().first;
+            assert!(window <= first && first + LIST_ROWS <= window + STRIP_ROWS, "the view is in the picture");
+        }
+        assert_eq!(screen.layers[PAGE].version, page, "the page is not painted for moving");
+        let paintings = screen.layers[LIST].version - list;
+        assert!((4..=8).contains(&paintings), "the list was painted {paintings} times for 100 rows");
+        // Back up a few rows: nothing is painted, then further up it is.
+        let before = screen.layers[LIST].version;
+        for _ in 0..3 {
+            browser.step(crate::browse::Way::Up, &library);
+            screen.panel(&browser, &library, &playing, &foot, &mut covers, WHITE);
+        }
+        assert_eq!(screen.layers[LIST].version, before);
     }
 
     #[test]

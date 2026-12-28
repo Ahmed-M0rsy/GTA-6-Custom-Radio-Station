@@ -74,6 +74,7 @@ typedef struct auxvi_frame {
     const auxvi_hint* hints;
     int32_t hint_count;
     float volume;         /* the station's volume, 0 to 1, shown under the song's time; below 0: not shown */
+    bool back_quieter;    /* B lowers the volume out of a source (the mod's wheel B); held, it closes the panel */
 } auxvi_frame;
 
 enum {

@@ -188,6 +188,8 @@ pub struct Stay {
     frame_at: Option<Instant>,
     wheel_at: Option<Instant>,
     gone_at: Option<Instant>,
+    /// B lowers the volume out of a source, as the mod's wheel B does.
+    pub quieter: bool,
 }
 
 impl Stay {
@@ -317,6 +319,8 @@ impl Stay {
                 },
                 Did::Song(next) => acts.push(Act::Song(next)),
                 Did::Volume(up) => acts.push(Act::Volume(up)),
+                // Out of a source, B is the wheel's volume down (held, it still closes).
+                Did::Back if self.quieter && browser.detail.is_none() => acts.push(Act::Volume(false)),
                 Did::Back if !browser.back() => {}
                 // Left is still held: the wheel is the game's again, and the way in is where it was.
                 Did::Back | Did::Close => {
@@ -464,6 +468,33 @@ mod tests {
         assert_eq!(drive.for_ms(64, DPAD, NONE), []);
         assert_eq!(drive.browser, before);
         // B kept down leaves from anywhere.
+        assert_eq!(drive.for_ms(900, DPAD | hold::B, NONE), [Act::HandedBack]);
+    }
+
+    #[test]
+    fn b_out_of_a_source_is_the_volume_down_and_in_one_it_goes_back() {
+        let mut drive = Drive::new();
+        drive.stay.quieter = true;
+        drive.frame(DPAD, NONE, true);
+        drive.press(0, DOWN);
+        drive.press(0, DOWN);
+        assert!(drive.stay.is_inside() && drive.browser.detail.is_none());
+        assert_eq!(drive.press(hold::B, NONE), [Act::Volume(false)]);
+        assert!(drive.stay.is_inside());
+        for _ in 0..6 {
+            if drive.browser.detail.is_some() {
+                break;
+            }
+            if matches!(drive.browser.stop(), Stop::Card(_)) {
+                drive.press(hold::A, NONE);
+            } else {
+                drive.press(0, DOWN);
+            }
+        }
+        assert!(drive.browser.detail.is_some());
+        assert_eq!(drive.press(hold::B, NONE), []);
+        assert!(drive.browser.detail.is_none() && drive.stay.is_inside());
+        // Held, it still closes.
         assert_eq!(drive.for_ms(900, DPAD | hold::B, NONE), [Act::HandedBack]);
     }
 
