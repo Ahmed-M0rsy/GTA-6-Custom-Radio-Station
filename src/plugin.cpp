@@ -4344,11 +4344,11 @@ std::vector<std::pair<int, std::wstring>> g_list_logo_done;   // (station, file)
 void list_logo_fetch(int x, std::wstring dir, std::string id, std::string name)
 {
     const std::wstring out = dir + L"\\logo-from-songs.jpg", tmp = dir + L"\\logo-from-songs.download";
-    server::Get get;
+    fm::server::Get get;
     get.url = "https://i.ytimg.com/vi/" + id + "/hqdefault.jpg";
     get.receive_ms = 15000;
     get.quit = &g_list_logo_quit;
-    const unsigned long status = server::http_get(get, nullptr, tmp);
+    const unsigned long status = fm::server::http_get(get, nullptr, tmp);
     bool ok = false;
     if (status == 200) {
         const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
