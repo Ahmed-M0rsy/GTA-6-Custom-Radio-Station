@@ -166,6 +166,75 @@ bool server_trouble(const std::vector<std::wstring>& files) {
     f.engine.next_station(); CHECK(f.hear("A"));   // nothing playable there: other sources still work
     return true;
 }
+// A song picked from the list plays at once, also on another source, and the round goes on after it.
+bool picked(const std::vector<std::wstring>& files) {
+    Fixture f(files);
+    CHECK(f.hear("A", 0.1));
+    CHECK(f.engine.songs(0).files && *f.engine.songs(0).files == files && !f.engine.songs(0).tracks);
+    CHECK(!f.engine.songs(1).files && !f.engine.songs(1).tracks && !f.engine.songs(2).tracks && !f.engine.songs(9).files);
+    CHECK(!f.engine.play_song(1, files[0]) && !f.engine.play_song(-1, files[0]) && !f.engine.play_song(9, files[0]) && !f.engine.play_song(0, L""));
+    CHECK(f.engine.play_song(0, files[1])); CHECK(f.hear("B", 0.1));
+    f.engine.next_track(); CHECK(f.hear("C"));
+    CHECK(f.engine.play_song(0, files[0])); CHECK(f.hear("A"));
+    CHECK(f.engine.play_song(0, L"gone.wav")); CHECK(f.hear("B"));   // not there any more: on with the round
+    // Another source, its list still being read; no old place of it is used.
+    f.engine.set_resume(2, L"plex-b", 4.0);
+    CHECK(f.engine.play_song(2, L"plex-b") && f.engine.select_station(2));
+    f.pump(200ms);
+    f.engine.set_tracks(2, {{"plex-a","Remote A","",12}, {"plex-b","Remote B","",12}, {"plex-c","Remote C","",12}});
+    CHECK(f.engine.songs(2).tracks && f.engine.songs(2).tracks->size() == 3 && !f.engine.songs(2).files);
+    CHECK(f.hear("Remote B")); CHECK(f.engine.now_playing().pos_s < 2);
+    // Back on a source with its own clock: the pick, not the song it was on.
+    CHECK(f.engine.play_song(0, files[2]) && f.engine.select_station(0)); CHECK(f.hear("C"));
+    CHECK(f.engine.now_playing().pos_s < 2);
+    // A pick for a source you didn't switch to is gone with your next press.
+    CHECK(f.engine.play_song(2, L"plex-c"));
+    f.engine.next_track(); CHECK(f.hear("A"));
+    f.engine.select_station(2); CHECK(f.hear("Remote B"));
+    return true;
+}
+bool picked_in_shuffle(const std::vector<std::wstring>& files) {
+    Fixture f(files);
+    CHECK(f.hear("A", 0.1));
+    f.engine.set_shuffle(true);
+    f.pump(100ms);
+    f.engine.next_track(); f.pump(200ms);
+    const auto first = f.engine.now_playing().title;
+    // Of the two still to come, pick one: the last one comes after it, then a new round.
+    std::vector<std::string> rest;
+    for (const char* n : {"A", "B", "C"}) if (first != n) rest.push_back(n);
+    CHECK(f.engine.play_song(0, files[rest[1][0] - 'A'])); CHECK(f.hear(rest[1].c_str()));
+    f.engine.next_track(); CHECK(f.hear(rest[0].c_str()));
+    return true;
+}
+// Queued songs come when the song ends or is skipped, each once, before the rest of the round.
+bool queued_songs(const std::vector<std::wstring>& files) {
+    Fixture f(files);
+    CHECK(f.hear("A", 0.1));
+    CHECK(f.engine.queue_song(0, files[2], "C") && f.engine.queue_song(0, L"gone.wav", "Gone") && f.engine.queue_song(0, files[0], "A"));
+    CHECK(!f.engine.queue_song(1, files[0], "") && !f.engine.queue_song(9, files[0], ""));
+    CHECK(f.engine.queued(0).size() == 3 && f.engine.queued(2).empty() && f.engine.queued(0)[0].label == "C");
+    CHECK(f.engine.now_playing().title == "A");
+    // Repeat comes first, then the queue.
+    f.engine.set_repeat(true);
+    f.engine.seek_by(10700);
+    CHECK(f.until([](const fm::NowPlaying& n) { return n.pos_s > 10; }));
+    CHECK(f.until([](const fm::NowPlaying& n) { return n.title == "A" && n.pos_s < 5; }));
+    CHECK(f.engine.queued(0).size() == 3);
+    f.engine.set_repeat(false);
+    f.engine.seek_by(10700);
+    CHECK(f.hear("C", 0.1)); CHECK(f.engine.queued(0).size() == 2);
+    f.engine.prev_track(); CHECK(f.hear("A")); CHECK(f.engine.queued(0).size() == 2);   // back: not the queue
+    f.engine.next_track(); f.pump(150ms); CHECK(f.hear("A")); CHECK(f.engine.queued(0).empty());   // the missing one is passed over
+    f.engine.next_track(); CHECK(f.hear("C"));
+    f.engine.next_track(); CHECK(f.hear("B"));
+    CHECK(f.engine.queue_song(0, files[0], "A") && f.engine.queue_song(0, files[1], "B"));
+    f.engine.unqueue_song(f.engine.queued(0)[0].id);
+    CHECK(f.engine.queued(0).size() == 1 && f.engine.queued(0)[0].label == "B");
+    for (int i = 0; i < 49; ++i) CHECK(f.engine.queue_song(0, files[0], ""));
+    CHECK(!f.engine.queue_song(0, files[0], ""));
+    return true;
+}
 bool clock_off(const std::vector<std::wstring>& files, bool spotify) {
     Fixture f(files);
     f.engine.set_radio_clock(false);
@@ -303,6 +372,9 @@ int wmain(int argc, wchar_t** argv) {
     run("Subsonic songs that can't be had", server_trouble(files));
     run("clock Off, Spotify detour holds position and order", clock_off(files, true));
     run("clock Off, library detour holds position and order", clock_off(files, false));
+    run("a song you pick, on this source and another", picked(files));
+    run("a song you pick, with shuffle", picked_in_shuffle(files));
+    run("songs you queue", queued_songs(files));
     run("a group: volume and shuffle for each source", check_source_settings());
     fm::fixture_plex.stop();
     fm::fixture_subsonic.stop();
