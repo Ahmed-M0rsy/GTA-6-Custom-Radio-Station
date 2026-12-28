@@ -63,6 +63,7 @@ pub struct CSource {
     kind: i32,
     count: u32,
     version: u32,
+    shuffle: bool,
 }
 
 #[repr(C)]
@@ -123,6 +124,20 @@ const ASKED_SHUFFLE: i32 = 6;
 const ASKED_LOUDER: i32 = 7;
 const ASKED_QUIETER: i32 = 8;
 
+/// The names of the page's pictures: one for each of the pages seen last (Home, a kind's page, an open source). A
+/// picture given again under a name can still show what it held before for a moment: under a name of its own a page
+/// then shows an older painting of itself, never another page.
+const PAGE_NAMES: [&str; 4] = ["auxvi_panel_page", "auxvi_panel_page_b", "auxvi_panel_page_c", "auxvi_panel_page_d"];
+/// A page's pictures not drawn for this long are let go.
+const PAGE_IDLE: Duration = Duration::from_secs(5);
+
+struct PageSlot {
+    view: String,
+    pictures: Pictures,
+    given: u32,
+    used: Instant,
+}
+
 struct Panel {
     host: Host,
     screen: Screen,
@@ -136,6 +151,9 @@ struct Panel {
     accent: [u8; 4],
     /// The game's pictures of the page and of the pieces, and the version of each the game has.
     pictures: [(Pictures, u32); 3],
+    /// The page's pictures, a set for each page seen last, and the set drawn from now.
+    pages: Vec<PageSlot>,
+    drawn_page: Option<usize>,
     /// The song picked last, until it plays.
     starting: Option<(String, String, Instant)>,
     /// How the game can be told of the pad: known once the panel was to be shown. And whether it was said that it can't.
@@ -179,7 +197,8 @@ unsafe fn list<'a, T>(from: *const T, count: i32) -> &'a [T] {
 impl Panel {
     fn new(host: Host) -> Option<Panel> {
         let pictures = [(Pictures::new("auxvi_panel_page"), 0), (Pictures::new("auxvi_panel_pieces"), 0), (Pictures::new("auxvi_panel_list"), 0)];
-        Some(Panel { host, screen: Screen::new()?, library: Library::default(), browser: Browser::default(), stay: Stay::default(), pad: Default::default(), covers: Covers::default(), playing: Playing::default(), foot: Foot::default(), accent: [255; 4], pictures, starting: None, served: None, said_unserved: false, shown_at: None, said_shown: false, asked: Vec::new() })
+        let (pages, drawn_page) = (Vec::new(), None);
+        Some(Panel { host, screen: Screen::new()?, library: Library::default(), browser: Browser::default(), stay: Stay::default(), pad: Default::default(), covers: Covers::default(), playing: Playing::default(), foot: Foot::default(), accent: [255; 4], pictures, pages, drawn_page, starting: None, served: None, said_unserved: false, shown_at: None, said_shown: false, asked: Vec::new() })
     }
 
     unsafe fn read(&mut self, frame: &CFrame) {
@@ -273,6 +292,38 @@ impl Panel {
         self.show(frame.shape, strength, now);
     }
 
+    /// The page's latest painting goes into the pictures of its own page; drawn from once the game took it.
+    fn give_page(&mut self, now: Instant) {
+        let view = self.screen.page_view.clone();
+        let layer = &self.screen.layers[0];
+        if layer.version == 0 || view.is_empty() {
+            return;
+        }
+        let at = match self.pages.iter().position(|slot| slot.view == view) {
+            Some(at) => at,
+            None if self.pages.len() < PAGE_NAMES.len() => {
+                self.pages.push(PageSlot { view, pictures: Pictures::new(PAGE_NAMES[self.pages.len()]), given: 0, used: now });
+                self.pages.len() - 1
+            }
+            None => {
+                // The set not drawn from longest takes this page.
+                let Some(at) = (0..self.pages.len()).filter(|at| Some(*at) != self.drawn_page).min_by_key(|at| self.pages[*at].used) else {
+                    return;
+                };
+                (self.pages[at].view, self.pages[at].given) = (view, 0);
+                at
+            }
+        };
+        let slot = &mut self.pages[at];
+        if slot.given != layer.version && slot.pictures.set(&self.host, layer.canvas.width, layer.canvas.height, &layer.canvas.pixels) {
+            slot.given = layer.version;
+        }
+        if slot.given != 0 {
+            self.drawn_page = Some(at);
+        }
+        self.screen.given[0] = self.drawn_page.map_or(0, |at| self.pages[at].given);
+    }
+
     fn done(&mut self, act: Act, now: Instant) {
         match act {
             Act::Asked(Asked::Play { source, song }) => {
@@ -282,7 +333,11 @@ impl Panel {
                 self.ask(ASKED_PLAY, &source, &song);
                 self.starting = Some((self.playing.song.clone(), title, now + STARTING));
             }
-            Act::Asked(Asked::Shuffle) => self.ask(ASKED_SHUFFLE, "", ""),
+            // The shuffle of the source open (each has its own).
+            Act::Asked(Asked::Shuffle) => {
+                let source = self.browser.detail.as_ref().map(|detail| detail.source.clone()).unwrap_or_default();
+                self.ask(ASKED_SHUFFLE, &source, "");
+            }
             Act::Asked(Asked::Pause) => self.ask(ASKED_PAUSE, "", ""),
             Act::Asked(Asked::Nothing) => {}
             Act::Song(next) => self.ask(if next { ASKED_NEXT } else { ASKED_PREVIOUS }, "", ""),
@@ -309,21 +364,26 @@ impl Panel {
         let before = self.screen.layers[0].version;
         self.screen.paint(&self.browser, &self.library, &self.playing, &self.foot, &mut self.covers, self.accent);
         let painted = now.elapsed();
-        for (number, (layer, (pictures, given))) in self.screen.layers.iter().zip(&mut self.pictures).enumerate() {
+        for (number, (layer, (pictures, given))) in self.screen.layers.iter().zip(&mut self.pictures).enumerate().skip(1) {
             // Not taken now: what the game holds stays on the screen and the painting is offered again.
             if *given != layer.version && pictures.set(&self.host, layer.canvas.width, layer.canvas.height, &layer.canvas.pixels) {
                 *given = layer.version;
             }
             self.screen.given[number] = *given;
         }
+        self.give_page(now);
         // Drawn from what the game holds now: the part of the songs it shows is that of the picture it has.
         let sprites = self.screen.sprites(&self.browser, &self.library, &self.playing, &self.foot, self.accent);
         if !self.said_shown && self.screen.layers[0].version != before {
             self.said_shown = true;
             let milliseconds = |time: Duration| time.as_secs_f32() * 1000.0;
-            self.host.say(&format!("shown under the wheel: {} sources, painted in {:.1} ms, given to the game in {:.1} ms{}", self.library.sources.len(), milliseconds(painted), milliseconds(now.elapsed() - painted), if self.pictures[0].1 == 0 { " (not taken yet)" } else { "" }));
+            self.host.say(&format!("shown under the wheel: {} sources, painted in {:.1} ms, given to the game in {:.1} ms{}", self.library.sources.len(), milliseconds(painted), milliseconds(now.elapsed() - painted), if self.drawn_page.is_none() { " (not taken yet)" } else { "" }));
         }
-        let held = [self.pictures[0].0.current(), self.pictures[1].0.current(), self.pictures[2].0.current()];
+        let page = self.drawn_page.and_then(|at| self.pages.get_mut(at)).and_then(|slot| {
+            slot.used = now;
+            slot.pictures.current()
+        });
+        let held = [page, self.pictures[1].0.current(), self.pictures[2].0.current()];
         // The panel is laid out for 16 to 9: on a wider game it keeps its shape in the middle.
         let shape = if shape > 0.1 { shape } else { WIDTH / HEIGHT } / (WIDTH / HEIGHT);
         let (across, down) = if shape >= 1.0 { (1.0 / shape, 1.0) } else { (1.0, shape) };
@@ -336,6 +396,14 @@ impl Panel {
             sprite::draw(&self.host, picture, area, [r, g, b, (f32::from(a) * strength) as u8], sprite.part);
         }
         self.pictures.iter_mut().for_each(|(pictures, _)| pictures.tidy(&self.host));
+        let now = Instant::now();
+        for (at, slot) in self.pages.iter_mut().enumerate() {
+            slot.pictures.tidy(&self.host);
+            if Some(at) != self.drawn_page && slot.given != 0 && now.duration_since(slot.used) > PAGE_IDLE {
+                slot.pictures.rest(&self.host);
+                slot.given = 0;
+            }
+        }
     }
 
     /// Away for a good while: nothing of the panel is held any more.
@@ -347,6 +415,11 @@ impl Panel {
                 pictures.rest(&self.host);
                 *given = 0;
             }
+            for slot in &mut self.pages {
+                slot.pictures.rest(&self.host);
+                slot.given = 0;
+            }
+            self.drawn_page = None;
         }
     }
 }
@@ -377,7 +450,7 @@ pub extern "C" fn auxvi_panel_stop() {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn auxvi_panel_sources(sources: *const CSource, count: i32) {
     let sources = unsafe { list(sources, count) };
-    let read = |source: &CSource| unsafe { Some(Source { id: words(source.id), kind: Kind::of(source.kind)?, name: words(source.name), count: source.count, cover: words(source.cover), version: source.version }) };
+    let read = |source: &CSource| unsafe { Some(Source { id: words(source.id), kind: Kind::of(source.kind)?, name: words(source.name), count: source.count, cover: words(source.cover), version: source.version, shuffle: source.shuffle }) };
     let sources = sources.iter().filter_map(read).collect();
     if let Some(panel) = lock().as_mut() {
         panel.library.set_sources(sources);

@@ -204,9 +204,11 @@ pub struct Screen {
     painted_for: String,
     covers_seen: u32,
     covers_at: Instant,
-    /// The page whose tab the last painting shows filled: the focus ring goes round that one, so the ring and the
-    /// filled tab never point at two different pages while a new painting is on its way to the game.
-    painted_page: Option<Kind>,
+    /// The page's paintings of late: their version, the source open in them, and their page. What the game holds
+    /// decides where the focus goes and whether the songs are drawn, so that nothing is laid over another page.
+    page_paintings: Vec<(u32, Option<String>, Option<Kind>)>,
+    /// What the latest painting of the page shows: each has pictures of its own at the game.
+    pub page_view: String,
 }
 
 /// Who paints: the picture, the letters, the covers, and the listener's colour.
@@ -242,7 +244,8 @@ impl Screen {
             painted_for: String::new(),
             covers_seen: 0,
             covers_at: Instant::now(),
-            painted_page: None,
+            page_paintings: Vec::new(),
+            page_view: String::new(),
         })
     }
 
@@ -292,7 +295,10 @@ impl Screen {
         if painted_for != self.painted_for || (arrived && self.page_waiting) {
             self.painted_for = painted_for;
             covers.begin();
-            self.painted_page = browser.page;
+            self.page_view = match &browser.detail {
+                Some(detail) => format!("source {}", detail.source),
+                None => format!("page {:?}", browser.page),
+            };
             let Layer { canvas, version } = &mut self.layers[PAGE];
             canvas.clear();
             let mut brush = Brush { canvas, fonts: &mut self.fonts, covers, accent, waiting: false };
@@ -315,6 +321,10 @@ impl Screen {
             brush.foot(foot, take, browser.back_word());
             self.page_waiting = brush.waiting;
             *version += 1;
+            self.page_paintings.push((*version, browser.detail.as_ref().map(|detail| detail.source.clone()), browser.page));
+            if self.page_paintings.len() > 16 {
+                self.page_paintings.remove(0);
+            }
         }
         self.paint_list(browser, library, playing, covers, accent, arrived);
     }
@@ -370,8 +380,15 @@ impl Screen {
         let now = Instant::now();
         let elapsed = now.duration_since(self.slid_at).as_secs_f32().min(0.25);
         self.slid_at = now;
+        // The page the game shows now: the source open in it and its page (as the browser has them, if not known).
+        let (drawn_source, drawn_page) = self.page_paintings.iter().find(|(version, ..)| *version == self.given[PAGE]).map_or_else(
+            || (browser.detail.as_ref().map(|detail| detail.source.clone()), browser.page),
+            |(_, source, page)| (source.clone(), *page),
+        );
+        let same_source = browser.detail.as_ref().is_some_and(|detail| drawn_source.as_deref() == Some(detail.source.as_str()));
+        let same_page = browser.detail.is_none() && drawn_source.is_none() && drawn_page == browser.page;
         // The list slides to where the listener is; another source starts where it is.
-        let shown = match &browser.detail {
+        let shown = match browser.detail.as_ref().filter(|_| same_source) {
             Some(detail) => {
                 let target = detail.first as f32;
                 if self.shown_source != detail.source || (self.shown - target).abs() > 2.0 * STRIP_ROWS as f32 {
@@ -403,9 +420,9 @@ impl Screen {
         if foot.inside {
             match browser.stop() {
                 Stop::Now => sprites.extend(nine(ROUND_AT, on_screen(NOW.map(|value| value as f32)), FOCUS)),
-                Stop::Tab => over.extend(nine(RING_AT, on_screen(grown(tab_rect(&mut self.fonts, &library.pages(), self.painted_page), 5)), WHITE)),
-                Stop::Button(button) => over.extend(nine(RING_AT, on_screen(grown(button_rect(button), 5)), WHITE)),
-                Stop::Row(row) => {
+                Stop::Tab if drawn_source.is_none() => over.extend(nine(RING_AT, on_screen(grown(tab_rect(&mut self.fonts, &library.pages(), drawn_page), 5)), WHITE)),
+                Stop::Button(button) if same_source => over.extend(nine(RING_AT, on_screen(grown(button_rect(button), 5)), WHITE)),
+                Stop::Row(row) if same_source => {
                     let first = shown.map_or(browser.detail.as_ref().map_or(0.0, |detail| detail.first as f32), |(_, first, _)| first);
                     let [x, y, w, h] = row_at(row as f32 - first);
                     let (top, bottom) = (y.max(LIST_TOP as f32), (y + h).min((LIST_TOP + LIST_ROWS as i32 * ROW) as f32));
@@ -413,7 +430,7 @@ impl Screen {
                         sprites.extend(nine(ROUND_AT, on_screen([x, top, w, bottom - top]), FOCUS));
                     }
                 }
-                Stop::Card(at) => {
+                Stop::Card(at) if same_page => {
                     // At the foot of the cover: what A does here.
                     let ([x, y, w, h], pad, cover) = match browser.page {
                         None => (home_rect(&shelves, on_shelf, on_slot, scroll), SHELF_PAD as f32, SHELF_COVER as f32),
@@ -422,6 +439,8 @@ impl Screen {
                     sprites.extend(nine(ROUND_AT, on_screen([x, y, w, h]), FOCUS));
                     over.push(piece([DISC_AT[0], DISC_AT[1], DISC, DISC], on_screen([x + pad + cover - 52.0, y + pad + cover - 52.0, 44.0, 44.0]), accent));
                 }
+                // The painting of where the listener is has not reached the game yet: no focus on another page.
+                _ => {}
             }
         }
         sprites.push(Sprite { layer: PAGE, area: whole, color: WHITE, part: [0.0, 0.0, 1.0, 1.0] });
@@ -759,10 +778,12 @@ impl Brush<'_> {
         self.canvas.text(self.fonts, Face::Bold, 19.0, play[0] as f32 + 62.0, play[1] as f32 + 30.0, BLACK, "Play");
         let shuffle = rect(button_rect(1));
         self.canvas.round(shuffle, half, CHIP);
-        if playing.shuffle {
+        // The shuffle of this source (each has its own), not of the one playing.
+        let _ = playing;
+        if source.shuffle {
             self.canvas.ring(shuffle, half, 2.0, accent);
         }
-        let (ink, word) = if playing.shuffle { (accent, "Shuffle on") } else { (WHITE, "Shuffle off") };
+        let (ink, word) = if source.shuffle { (accent, "Shuffle on") } else { (WHITE, "Shuffle off") };
         self.canvas.text_mid(self.fonts, Face::Bold, 18.0, (shuffle[0] + BUTTON[0] / 2) as f32, shuffle[1] as f32 + 29.0, ink, word);
 
         let Some(songs) = songs.filter(|songs| !songs.is_empty()) else {
@@ -914,7 +935,7 @@ fn entries(foot: &Foot, take: &str, back: &str) -> Vec<(Vec<String>, String)> {
     // wheel, so those are listed as the mod has them (the ones on A, B or the right stick can't be used in here).
     let mut entries = match foot.inside {
         // Out of a source B is the wheel's volume down, as the mod has it; held, it closes the library.
-        true if foot.quieter && !foot.in_source => vec![part(&[stick], "Move"), part(&[a], take), part(&[b], "Volume down"), part(&[b], "Close (hold)")],
+        true if foot.quieter && !foot.in_source => vec![part(&[stick], "Move"), part(&[a], take), part(&[b], "Volume down")],
         true => vec![part(&[stick], "Move"), part(&[a], take), part(&[b], back)],
         false => vec![part(&[down], "Browse")],
     };
@@ -934,6 +955,14 @@ fn entries(foot: &Foot, take: &str, back: &str) -> Vec<(Vec<String>, String)> {
         }
         (names, does.clone())
     }));
+    // Inside, the wheel's Y (volume up) comes right after A and B, so it is never the one left out for room.
+    if foot.inside
+        && let Some(at) = entries.iter().position(|(names, _)| names.len() == 1 && names[0] == y)
+        && at > 3
+    {
+        let volume = entries.remove(at);
+        entries.insert(3, volume);
+    }
     entries
 }
 

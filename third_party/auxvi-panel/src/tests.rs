@@ -46,7 +46,7 @@ impl Words {
 
 fn sources(kinds: &[(i32, usize)], version: u32) {
     let mut held = Words(Vec::new());
-    let list: Vec<CSource> = kinds.iter().flat_map(|(kind, count)| (0..*count).map(move |number| (*kind, number))).map(|(kind, number)| CSource { id: held.give(&format!("{kind}:{number}")), name: held.give(&format!("Source {number}")), cover: held.give(&format!("c{kind}{number}")), kind, count: 9, version }).collect();
+    let list: Vec<CSource> = kinds.iter().flat_map(|(kind, count)| (0..*count).map(move |number| (*kind, number))).map(|(kind, number)| CSource { id: held.give(&format!("{kind}:{number}")), name: held.give(&format!("Source {number}")), cover: held.give(&format!("c{kind}{number}")), kind, count: 9, version, shuffle: false }).collect();
     unsafe { auxvi_panel_sources(list.as_ptr(), list.len() as i32) };
 }
 

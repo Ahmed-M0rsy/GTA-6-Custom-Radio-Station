@@ -33,6 +33,7 @@ struct PanelSource {
     // AUXVI_LOCAL with files: a folder of songs of its own (one of your stations, Multiple stations), one cover. Without:
     // your music folder, a cover for each folder in it. Its id is then "local:" and the station's folder.
     std::shared_ptr<const std::vector<std::wstring>> files;
+    bool shuffle = false;        // its songs play shuffled
 };
 
 struct PanelTick {

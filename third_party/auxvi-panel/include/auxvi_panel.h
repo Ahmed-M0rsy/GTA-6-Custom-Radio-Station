@@ -36,6 +36,7 @@ typedef struct auxvi_source {
     int32_t kind;         /* AUXVI_LOCAL, ... */
     uint32_t count;       /* its songs (0 = not known yet) */
     uint32_t version;     /* another number when its songs changed */
+    bool shuffle;         /* its songs play shuffled (AUXVI_SHUFFLE with its id turns that over) */
 } auxvi_source;
 
 typedef struct auxvi_song {

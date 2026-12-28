@@ -68,6 +68,8 @@ pub struct Source {
     pub cover: String,
     /// Another number when its songs are others than they were.
     pub version: u32,
+    /// Its songs are played in a shuffled order.
+    pub shuffle: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -456,7 +458,7 @@ pub mod tests {
 
     pub fn library(counts: &[(Kind, usize)]) -> Library {
         let mut library = Library::default();
-        let sources = counts.iter().copied().flat_map(|(kind, count)| (0..count).map(move |number| Source { id: format!("{kind:?}{number}"), kind, name: format!("{} {number}", kind.name()), count: 20, cover: format!("c{number}"), version: 1 }));
+        let sources = counts.iter().copied().flat_map(|(kind, count)| (0..count).map(move |number| Source { id: format!("{kind:?}{number}"), kind, name: format!("{} {number}", kind.name()), count: 20, cover: format!("c{number}"), version: 1, shuffle: false }));
         library.set_sources(sources.collect());
         library
     }

@@ -482,7 +482,7 @@ void panel_set_sources(std::vector<PanelSource> sources)
         folders = g_folders;
         g_sources = sources;
     }
-    struct Row { std::string id, name, cover; int kind; uint32_t count, version; };
+    struct Row { std::string id, name, cover; int kind; uint32_t count, version; bool shuffle; };
     std::vector<Row> rows;
     auto own = std::make_shared<std::vector<Folder>>();   // the stations' folders
     for (const PanelSource& s : sources) {
@@ -496,20 +496,20 @@ void panel_set_sources(std::vector<PanelSource> sources)
             f.version = 2166136261u;
             for (const std::wstring& file : f.files)
                 for (wchar_t c : file) f.version = (f.version ^ c) * 16777619u;
-            rows.push_back({f.id, f.name, "d:" + f.id, s.kind, (uint32_t)f.files.size(), f.version});
+            rows.push_back({f.id, f.name, "d:" + f.id, s.kind, (uint32_t)f.files.size(), f.version, s.shuffle});
             own->push_back(std::move(f));
             continue;
         }
         if (s.kind == AUXVI_LOCAL) {   // a cover for each folder with songs
             if (folders)
                 for (const Folder& f : *folders)
-                    rows.push_back({f.id, f.name, "d:" + f.id, s.kind, (uint32_t)f.files.size(), f.version});
+                    rows.push_back({f.id, f.name, "d:" + f.id, s.kind, (uint32_t)f.files.size(), f.version, s.shuffle});
             continue;
         }
         if (!s.tracks || s.tracks->empty()) continue;
         Seen& seen = g_seen[s.id];
         if (seen.tracks != s.tracks) { seen.tracks = s.tracks; ++seen.version; }
-        rows.push_back({s.id, s.name, "d:" + s.id, s.kind, (uint32_t)s.tracks->size(), seen.version});
+        rows.push_back({s.id, s.name, "d:" + s.id, s.kind, (uint32_t)s.tracks->size(), seen.version, s.shuffle});
     }
     {
         std::lock_guard<std::mutex> lk(g_mu);
@@ -521,7 +521,7 @@ void panel_set_sources(std::vector<PanelSource> sources)
         if (!same) g_station_folders = own->empty() ? nullptr : Folders(own);
     }
     std::vector<auxvi_source> out;
-    for (const Row& r : rows) out.push_back({r.id.c_str(), r.name.c_str(), r.cover.c_str(), r.kind, r.count, r.version});
+    for (const Row& r : rows) out.push_back({r.id.c_str(), r.name.c_str(), r.cover.c_str(), r.kind, r.count, r.version, r.shuffle});
     auxvi_panel_sources(out.data(), (int)out.size());
 }
 
@@ -591,6 +591,17 @@ std::vector<PanelAsk> panel_tick(const PanelTick& t)
         }
         PanelAsk a;
         a.what = out[i].what;
+        if (a.what == AUXVI_SHUFFLE) {   // the shuffle of the source open in the library
+            if (const Folder* folder = find_folder(folders, id)) {
+                if (folder->station >= 0) a.station = folder->station;
+                else
+                    for (const PanelSource& s : sources)
+                        if (s.kind == AUXVI_LOCAL && !s.files) a.station = s.station;
+            } else {
+                for (const PanelSource& s : sources)
+                    if (s.id == id) a.station = s.station;
+            }
+        }
         if (a.what == AUXVI_PLAY) {
             const std::string want = out[i].song ? out[i].song : "";
             const size_t dice = (size_t)now;

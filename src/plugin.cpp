@@ -4149,8 +4149,10 @@ std::vector<fm::PanelSource> library_sources()
             const int kind = id == "local" ? AUXVI_LOCAL : id.starts_with("yt:") ? AUXVI_YOUTUBE
                            : !plex_scope.empty() && id.starts_with(plex_scope) ? AUXVI_PLEX
                            : !subsonic_scope.empty() && id.starts_with(subsonic_scope) ? AUXVI_SUBSONIC : 0;
-            if (kind && !g_engine.station_off(i))
+            if (kind && !g_engine.station_off(i)) {
                 out.push_back({library_number(0, i), kind, id, narrow(g_engine.station_name(i)), g_engine.track_list(i)});
+                out.back().shuffle = g_engine.source_shuffle(i);
+            }
         }
     for (size_t x = 0; x < g_extras.size() && x < fm::kMaxExtraStations; ++x) {
         const ExtraStation& st = g_extras[x];
@@ -4160,6 +4162,7 @@ std::vector<fm::PanelSource> library_sources()
             if (e->station_off(l.source)) continue;
             fm::PanelSource p;
             p.station = library_number(int(x) + 1, l.source);
+            p.shuffle = e->source_shuffle(l.source);
             p.kind = l.kind;
             p.name = l.name;
             if (l.kind == AUXVI_LOCAL) {
@@ -4318,9 +4321,23 @@ void library_tick(bool wheel_open, bool focused, float fade, const std::function
             g_user_paused = !g_user_paused;
             logf("custom-radio: %s (library)", g_user_paused ? "paused" : "playing");
             break;
-        case AUXVI_SHUFFLE:
-            toggle_shuffle();
+        case AUXVI_SHUFFLE: {
+            // The playlist open in the library: its own shuffle, on the station it belongs to.
+            const int eng = a.station >= 0 ? a.station / kLibraryEngine : engine_no;
+            const int src = a.station >= 0 ? a.station % kLibraryEngine : e.station_index();
+            fm::RadioEngine* target = eng == 0 ? &g_engine
+                                    : eng - 1 < (int)g_extras.size() && eng - 1 < (int)fm::kMaxExtraStations ? g_xeng[eng - 1].get()
+                                                                                                              : nullptr;
+            if (!target) break;
+            const bool on = !target->source_shuffle(src);
+            // Custom's shuffle is the one the wheel's shuffle button turns over: the same, when it is this source's.
+            if (target == &g_engine && on != g_cfg.shuffle) { g_cfg.shuffle = on; g_engine.set_shuffle(on); }
+            if (target->source_shuffle(src) != on) target->set_source_shuffle(src, on);
+            fm::panel_set_sources(library_sources());   // the button shows it at once
+            fm::panel_say(on ? "Shuffle on" : "Shuffle off");
+            logf("custom-radio: library: shuffle %s for %s", on ? "on" : "off", narrow(target->station_name(src)).c_str());
             break;
+        }
         case AUXVI_LOUDER:
         case AUXVI_QUIETER: {
             const int step = std::clamp(g_cfg.volume_step, 1, fm::menu::max_wheel_volume_step);
