@@ -335,21 +335,40 @@ std::wstring ytdlp_cmd(const std::wstring& args)
 }
 
 // ---- downloads ------------------------------------------------------------------------------
-bool download(const std::wstring& url, const std::wstring& file)
+// One try at a download with one way of reaching the internet. why: the step that failed and Windows' error.
+bool download_once(const std::wstring& url, const std::wstring& file, DWORD access, std::string& why)
 {
     URL_COMPONENTS uc{sizeof uc};
     wchar_t host[256], path[4096];
     uc.lpszHostName = host; uc.dwHostNameLength = 256;
     uc.lpszUrlPath = path; uc.dwUrlPathLength = 4096;
-    if (!WinHttpCrackUrl(url.c_str(), 0, 0, &uc)) return false;
-    HINTERNET ses = WinHttpOpen(L"GTA6CustomRadio/1.2", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, nullptr, nullptr, 0);
-    if (!ses) ses = WinHttpOpen(L"GTA6CustomRadio/1.2", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, nullptr, nullptr, 0);
-    if (!ses) return false;
+    char msg[160];
+    auto fail = [&](const char* step) {
+        snprintf(msg, sizeof msg, "%s (Windows error %lu)", step, GetLastError());
+        why = msg;
+        return false;
+    };
+    if (!WinHttpCrackUrl(url.c_str(), 0, 0, &uc)) return fail("bad address");
+    HINTERNET ses = WinHttpOpen(L"GTA6CustomRadio/1.2", access, nullptr, nullptr, 0);
+    if (!ses) return fail("couldn't open the internet session");
+    // Older Windows 10 builds don't always offer TLS 1.2 by default; GitHub needs it.
+    DWORD protocols = WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2;
+#ifdef WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_3
+    protocols |= WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_3;
+#endif
+    if (!WinHttpSetOption(ses, WINHTTP_OPTION_SECURE_PROTOCOLS, &protocols, sizeof protocols)) {
+        protocols = WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2;
+        WinHttpSetOption(ses, WINHTTP_OPTION_SECURE_PROTOCOLS, &protocols, sizeof protocols);
+    }
     HINTERNET con = WinHttpConnect(ses, host, uc.nPort, 0);
     HINTERNET req = con ? WinHttpOpenRequest(con, L"GET", path, nullptr, nullptr, nullptr,
                                              uc.nScheme == INTERNET_SCHEME_HTTPS ? WINHTTP_FLAG_SECURE : 0) : nullptr;
     bool ok = false;
-    if (req && WinHttpSendRequest(req, nullptr, 0, nullptr, 0, 0, 0) && WinHttpReceiveResponse(req, nullptr)) {
+    if (!con) fail("couldn't connect");
+    else if (!req) fail("couldn't make the request");
+    else if (!WinHttpSendRequest(req, nullptr, 0, nullptr, 0, 0, 0)) fail("couldn't send the request");
+    else if (!WinHttpReceiveResponse(req, nullptr)) fail("no answer");
+    else {
         DWORD status = 0, sz = sizeof status;
         WinHttpQueryHeaders(req, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, nullptr, &status, &sz, nullptr);
         if (status == 200) {
@@ -360,25 +379,48 @@ bool download(const std::wstring& url, const std::wstring& file)
                 ok = true;
                 for (;;) {
                     DWORD got = 0;
-                    if (!WinHttpReadData(req, buf.data(), (DWORD)buf.size(), &got)) { ok = false; break; }
+                    if (!WinHttpReadData(req, buf.data(), (DWORD)buf.size(), &got)) { ok = fail("the download broke off"); break; }
                     if (!got) break;
-                    fwrite(buf.data(), 1, got, f);
+                    if (fwrite(buf.data(), 1, got, f) != got) { ok = fail("couldn't write the file (disk full?)"); break; }
                     total += got;
                     if (total >= next_log) { L("youtube: ... %llu MB", total >> 20); next_log += 20ull << 20; }
-                    if (g_quit) { ok = false; break; }
+                    if (g_quit) { ok = false; why = "the game closed"; break; }
                 }
                 fclose(f);
-                if (ok) ok = MoveFileExW(tmp.c_str(), file.c_str(), MOVEFILE_REPLACE_EXISTING) != 0;
+                if (ok && !MoveFileExW(tmp.c_str(), file.c_str(), MOVEFILE_REPLACE_EXISTING)) ok = fail("couldn't rename the download");
                 if (!ok) DeleteFileW(tmp.c_str());
+            } else {
+                fail("couldn't create the file in the tools folder");
             }
         } else {
-            L("youtube: download failed (HTTP %lu)", status);
+            snprintf(msg, sizeof msg, "HTTP %lu", status);
+            why = msg;
         }
     }
     if (req) WinHttpCloseHandle(req);
     if (con) WinHttpCloseHandle(con);
     WinHttpCloseHandle(ses);
     return ok;
+}
+
+// Downloads url to file: through the PC's proxy settings found automatically, then Windows' saved proxy, then
+// straight (#155: a download that failed at once, with nothing in the log). Each failed way is logged.
+bool download(const std::wstring& url, const std::wstring& file)
+{
+    static const struct { DWORD access; const char* name; } kWays[] = {
+        {WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, "automatic proxy"},
+        {WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, "Windows' proxy setting"},
+        {WINHTTP_ACCESS_TYPE_NO_PROXY, "no proxy"},
+    };
+    for (const auto& way : kWays) {
+        std::string why;
+        if (download_once(url, file, way.access, why)) return true;
+        if (g_quit) return false;
+        L("youtube: download with %s failed: %s", way.name, why.c_str());
+        if (why.rfind("HTTP ", 0) == 0 || why.find("write") != std::string::npos || why.find("create") != std::string::npos)
+            return false;   // the internet answered, or the disk is the problem: another way won't help
+    }
+    return false;
 }
 
 bool find_file(const std::wstring& dir, const std::wstring& name, std::wstring& found, int depth = 0)

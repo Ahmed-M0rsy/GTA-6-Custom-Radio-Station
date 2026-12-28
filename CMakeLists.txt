@@ -36,6 +36,7 @@ set_target_properties(radio_native PROPERTIES IMPORTED_LOCATION "${native_lib}")
 add_dependencies(radio_native radio_native_build)
 target_link_libraries(radio_native INTERFACE ws2_32 userenv bcrypt ntdll advapi32 synchronization)
 
+
 # MinHook v1.3.4, pinned x64 sources (license in third_party/minhook).
 add_library(radio_pause_reader STATIC third_party/minhook/src/buffer.c
     third_party/minhook/src/hook.c third_party/minhook/src/trampoline.c third_party/minhook/src/hde/hde64.c)
