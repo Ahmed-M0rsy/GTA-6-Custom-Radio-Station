@@ -119,6 +119,9 @@ jobs:
       - name: Native Settings widget tests
         run: cargo test --locked --release --target-dir build/rust-tests --manifest-path third_party/radio-native/Cargo.toml
 
+      - name: Cover library tests
+        run: cargo test --locked --release --target-dir build/rust-tests --manifest-path third_party/auxvi-panel/Cargo.toml
+
       - name: MP4 decoding, Subsonic and radio menu tests
         run: |
           cmake -S tests -B build/tests -A x64

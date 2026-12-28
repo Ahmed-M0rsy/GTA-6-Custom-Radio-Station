@@ -64,7 +64,7 @@ fn tick(game: &mut Game, pad: u16, stick: [i16; 2], wheel: bool, playing: &str) 
 fn tick_with(buttons: i32, game: &mut Game, pad: u16, stick: [i16; 2], wheel: bool, playing: &str) -> Vec<(i32, String, String)> {
     let mut held = Words(Vec::new());
     let hints = [CHint { action: held.give("Next song"), buttons: held.give("D-pad Up") }];
-    let frame = CFrame { wheel, tuned: true, paused: false, shuffle: true, repeat: false, buttons, fade: 1.0, shape: 16.0 / 9.0, accent: [253, 138, 180, 255], pad, stick, seconds: 12.0, length: 180.0, title: held.give(playing), artist: held.give("Someone"), source: held.give("Local Music"), song: held.give(playing), cover: held.give("now"), said: std::ptr::null(), hints: hints.as_ptr(), hint_count: 1 };
+    let frame = CFrame { wheel, tuned: true, paused: false, shuffle: true, repeat: false, buttons, fade: 1.0, shape: 16.0 / 9.0, accent: [253, 138, 180, 255], pad, stick, seconds: 12.0, length: 180.0, title: held.give(playing), artist: held.give("Someone"), source: held.give("Local Music"), song: held.give(playing), cover: held.give("now"), said: std::ptr::null(), hints: hints.as_ptr(), hint_count: 1, volume: 0.5, back_quieter: false };
     let mut out: [CAsked; 8] = std::array::from_fn(|_| CAsked { what: 0, source: std::ptr::null(), song: std::ptr::null() });
     game.sprites = 0;
     let count = unsafe { auxvi_panel_tick(&frame, out.as_mut_ptr(), 8) };
@@ -103,8 +103,9 @@ fn a_mod_shows_its_sources_and_plays_the_song_that_is_picked() {
         wanted.push((unsafe { words(key.as_ptr()) }, size));
     }
     wanted.sort();
-    assert_eq!(wanted, [("c10".into(), 168), ("c11".into(), 168), ("c12".into(), 168), ("c20".into(), 168), ("c21".into(), 168), ("now".into(), 316)]);
-    unsafe { auxvi_panel_cover(c"c10".as_ptr(), 168, vec![90u8; 168 * 168 * 4].as_ptr()) };
+    // (The first kind's page: there is no Home page.)
+    assert_eq!(wanted, [("c10".into(), 200), ("c11".into(), 200), ("c12".into(), 200), ("now".into(), 316)]);
+    unsafe { auxvi_panel_cover(c"c10".as_ptr(), 200, vec![90u8; 200 * 200 * 4].as_ptr()) };
     // In, down to the first cover, and it is opened: its songs are asked for once.
     let press = |game: &mut Game, pad: u16, stick: [i16; 2]| {
         let mut asked = tick(game, DPAD | pad, stick, true, "a");
@@ -125,9 +126,14 @@ fn a_mod_shows_its_sources_and_plays_the_song_that_is_picked() {
     tick(&mut game, DPAD, NONE, true, "1:0/1");
     tick(&mut game, DPAD, NONE, true, "1:0/1");
     assert_eq!(lock().as_ref().unwrap().foot.said, "");
-    assert_eq!((press(&mut game, 0x4000, NONE), press(&mut game, 0x8000, NONE)), (vec![(ASKED_PAUSE, String::new(), String::new())], vec![(ASKED_NEXT, String::new(), String::new())]));
+    // X and Y are the mod's own controls in here: the panel asks nothing for them.
+    assert_eq!((press(&mut game, 0x4000, NONE), press(&mut game, 0x8000, NONE)), (vec![], vec![]));
     // No picture was painted over within 300 ms of being drawn: the paintings took turns.
-    assert!(game.pictures.iter().filter(|(name, _)| name.starts_with("auxvi_panel_page")).count() <= 3);
+    // (Each page has its own pictures: at most its four turns of each.)
+    let page_of = |name: &str| name.trim_end_matches(|c: char| c.is_ascii_digit()).trim_end_matches('_').to_string();
+    let pages: std::collections::HashSet<String> = game.pictures.iter().filter(|(name, _)| name.starts_with("auxvi_panel_page")).map(|(name, _)| page_of(name)).collect();
+    let names: Vec<&String> = game.pictures.keys().filter(|name| name.starts_with("auxvi_panel_page")).collect();
+    assert!(pages.iter().all(|page| game.pictures.keys().filter(|name| page_of(name) == *page).count() <= 4), "{names:?}");
     assert!(game.said.iter().any(|line| line.starts_with("shown under the wheel: 5 sources")), "{:?}", game.said);
     auxvi_panel_stop();
     assert_eq!((tick(&mut game, DPAD, NONE, true, "a"), game.sprites, auxvi_panel_state()), (vec![], 0, 0));

@@ -1004,7 +1004,7 @@ mod tests {
     #[test]
     fn the_foot_fits_with_every_kind_of_names_and_says_the_wheels_own_buttons() {
         let (mut fonts, mut covers, mut canvas) = (Fonts::load().expect("a font"), Covers::default(), Canvas::new(PANEL[0], PANEL[1]));
-        let mut brush = Brush { canvas: &mut canvas, fonts: &mut fonts, covers: &mut covers, accent: WHITE };
+        let mut brush = Brush { canvas: &mut canvas, fonts: &mut fonts, covers: &mut covers, accent: WHITE, waiting: false };
         for names in [Names::Xbox, Names::PlayStation, Names::Keyboard] {
             for (take, back) in [("Play on", "Back"), ("Change", "Close")] {
                 let foot = Foot { inside: true, names, ..Foot::default() };

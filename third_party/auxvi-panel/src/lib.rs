@@ -127,7 +127,10 @@ const ASKED_QUIETER: i32 = 8;
 /// The names of the page's pictures: one for each of the pages seen last (Home, a kind's page, an open source). A
 /// picture given again under a name can still show what it held before for a moment: under a name of its own a page
 /// then shows an older painting of itself, never another page.
-const PAGE_NAMES: [&str; 4] = ["auxvi_panel_page", "auxvi_panel_page_b", "auxvi_panel_page_c", "auxvi_panel_page_d"];
+const PAGE_NAMES: [&str; 8] = [
+    "auxvi_panel_page", "auxvi_panel_page_b", "auxvi_panel_page_c", "auxvi_panel_page_d",
+    "auxvi_panel_page_e", "auxvi_panel_page_f", "auxvi_panel_page_g", "auxvi_panel_page_h",
+];
 /// A page's pictures not drawn for this long are let go.
 const PAGE_IDLE: Duration = Duration::from_secs(5);
 

@@ -413,8 +413,8 @@ mod tests {
         drive.for_ms(1200, DPAD, DOWN);
         assert!(matches!(drive.browser.stop(), Stop::Row(row) if row > 6));
         drive.for_ms(64, DPAD, NONE);
-        assert_eq!(drive.press(hold::X, NONE), [Act::Asked(Asked::Pause)]);
-        assert_eq!(drive.press(hold::Y, NONE), [Act::Song(true)]);
+        // X and Y are the mod's in here (its own wheel controls): nothing of the panel's.
+        assert_eq!((drive.press(hold::X, NONE), drive.press(hold::Y, NONE)), (vec![], vec![]));
         // Out of the source, to the row of pages, out of the panel: the wheel is the game's again, without the B.
         assert_eq!((drive.press(hold::B, NONE), drive.press(hold::B, NONE)), (vec![], vec![]));
         let mut acts = drive.for_ms(64, DPAD | hold::B, NONE);
@@ -431,16 +431,16 @@ mod tests {
         let mut drive = Drive::new();
         drive.frame(DPAD, NONE, true);
         drive.press(0, DOWN);
-        // The thumb slips for a moment; it rolls on to Down, which is a step.
+        // The thumb slips for a moment; it rolls on to Down, which is the mod's (its own control), not a step.
         assert_eq!(drive.for_ms(160, 0, NONE), []);
         assert!(drive.stay.is_inside() && drive.stay.strength(drive.at) < 1.0);
         drive.for_ms(64, DPAD, NONE);
         drive.for_ms(64, hold::DOWN, NONE);
-        assert_eq!(drive.browser.stop(), Stop::Card(0));
+        assert_eq!(drive.browser.stop(), Stop::Tab);
         drive.for_ms(64, DPAD, NONE);
-        // Askew, with Left still down, it is not.
+        // Askew, with Left still down, neither.
         drive.for_ms(64, DPAD | hold::DOWN, NONE);
-        assert_eq!(drive.browser.stop(), Stop::Card(0));
+        assert_eq!(drive.browser.stop(), Stop::Tab);
         // Down that way for a while, the wheel not told of: still held.
         assert_eq!((0..60).flat_map(|_| drive.frame(hold::DOWN, NONE, true)).collect::<Vec<_>>(), []);
         assert!(drive.stay.is_inside());

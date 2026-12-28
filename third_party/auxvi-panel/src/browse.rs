@@ -151,10 +151,12 @@ impl Library {
         fresh
     }
 
-    /// The pages along the top: Home (None), then a kind each, of those there are.
+    /// The pages along the top: a kind each (YouTube, Music, ...), of those there are. With none at all, one empty
+    /// page (None). (There is no Home page: a source of another kind brings a page of its own.)
     pub fn pages(&self) -> Vec<Option<Kind>> {
         let there = |kind: &Kind| self.sources.iter().any(|source| source.kind == *kind);
-        std::iter::once(None).chain(KINDS.into_iter().filter(there).map(Some)).collect()
+        let pages: Vec<Option<Kind>> = KINDS.into_iter().filter(there).map(Some).collect();
+        if pages.is_empty() { vec![None] } else { pages }
     }
 
     fn of_kind(&self, kind: Kind) -> Vec<usize> {
@@ -163,7 +165,7 @@ impl Library {
 
     /// Home: the first covers of each kind. A kind that is alone there has more shelves.
     pub fn home(&self) -> Vec<Shelf> {
-        let kinds = self.pages().len() - 1;
+        let kinds = self.pages().iter().filter(|page| page.is_some()).count();
         let shelves = if kinds == 1 { SHELVES_ALONE } else { SHELVES_SHARED };
         let mut home = Vec::new();
         for kind in KINDS {
@@ -285,8 +287,9 @@ impl Browser {
 
     /// Before anything is done with it: what is gone from the library is gone from here.
     pub fn settle(&mut self, library: &Library) {
-        if !library.pages().contains(&self.page) {
-            self.page = None;
+        let pages = library.pages();
+        if !pages.contains(&self.page) {
+            self.page = pages[0];
             self.look();
         }
         if self.detail.as_ref().is_some_and(|detail| library.source(&detail.source).is_none()) {
@@ -470,14 +473,14 @@ pub mod tests {
     const WAYS: [Way; 4] = [Way::Up, Way::Down, Way::Left, Way::Right];
 
     #[test]
-    fn home_has_a_shelf_for_each_kind_and_a_page_for_each_that_is_there() {
+    fn there_is_a_page_for_each_kind_that_is_there_and_no_home_page() {
         let library = library(&[(Kind::Local, 9), (Kind::YouTube, 2), (Kind::Subsonic, 1)]);
-        assert_eq!(library.pages(), [None, Some(Kind::Local), Some(Kind::YouTube), Some(Kind::Subsonic)]);
+        assert_eq!(library.pages(), [Some(Kind::Local), Some(Kind::YouTube), Some(Kind::Subsonic)]);
         let shape: Vec<(&str, usize)> = library.home().iter().map(|shelf| (shelf.title, shelf.cards.len())).collect();
         assert_eq!(shape, [("Your music folders", 6), ("Your YouTube playlists", 2), ("Your Subsonic playlists", 1)]);
         assert_eq!((library.cards(None).len(), library.cards(Some(Kind::Local)).len()), (9, 9));
         assert_eq!((shelf_of(&library.home(), 0), shelf_of(&library.home(), 7), shelf_of(&library.home(), 99)), ((0, 0), (1, 1), (2, 0)));
-        // A kind that is alone has more shelves there, and with nothing at all there is only Home.
+        // A kind that is alone has more shelves there, and with nothing at all there is one empty page.
         let alone = super::tests::library(&[(Kind::YouTube, 20)]);
         assert_eq!(alone.home().iter().map(|shelf| shelf.cards.len()).collect::<Vec<_>>(), [6, 6, 6]);
         assert_eq!(Library::default().pages(), [None]);
@@ -490,6 +493,7 @@ pub mod tests {
         for opened in [false, true] {
             let mut start = Browser::default();
             start.look();
+            start.settle(&library);
             if opened {
                 start.step(Way::Down, &library);
                 start.take(&library);
@@ -510,10 +514,11 @@ pub mod tests {
                 }
             }
             let stops = |page: Option<Kind>| seen.iter().filter(|(on, _)| *on == page).map(|(_, stop)| *stop).collect::<HashSet<_>>();
+            let local = stops(Some(Kind::Local));
             if opened {
-                assert!((0..30).all(|row| stops(None).contains(&Stop::Row(row))) && stops(None).contains(&Stop::Button(1)) && stops(None).contains(&Stop::Now));
+                assert!((0..30).all(|row| local.contains(&Stop::Row(row))) && local.contains(&Stop::Button(1)) && local.contains(&Stop::Now));
             } else {
-                assert_eq!((stops(None).len(), stops(Some(Kind::Local)).len(), stops(Some(Kind::YouTube)).len()), (9 + 2, 9 + 1 + 1, 3 + 1 + 1));
+                assert_eq!((stops(None).len(), local.len(), stops(Some(Kind::YouTube)).len()), (0, 9 + 1 + 1, 3 + 1 + 1));
             }
         }
     }
@@ -525,9 +530,11 @@ pub mod tests {
         browser.look();
         assert_eq!((browser.back_word(), browser.stop()), ("Close", Stop::Tab));
         assert_eq!(browser.take(&library), Asked::Nothing);
+        // The YouTube page, beside the folders' page, and its first playlist.
+        browser.look();
+        browser.step(Way::Right, &library);
         browser.step(Way::Down, &library);
-        // Under the first folder is the first of the YouTube playlists.
-        assert_eq!(browser.stop(), Stop::Card(3));
+        assert_eq!((browser.page, browser.stop()), (Some(Kind::YouTube), Stop::Card(0)));
         assert_eq!(browser.take(&library), Asked::Nothing);
         let source = browser.detail.as_ref().unwrap().source.clone();
         assert!(source == "YouTube0" && library.ask(&source) && !library.ask(&source));
@@ -545,7 +552,7 @@ pub mod tests {
         assert_eq!((detail.at, detail.first, browser.stop()), (9, 3, Stop::Row(9)));
         assert_eq!(browser.take(&library), Asked::Play { source: source.clone(), song: "s9".into() });
         assert!(!browser.back());
-        assert_eq!((browser.stop(), browser.detail.is_none()), (Stop::Card(3), true));
+        assert_eq!((browser.stop(), browser.detail.is_none()), (Stop::Card(0), true));
         assert!(!browser.back() && browser.back());
     }
 
@@ -571,7 +578,7 @@ pub mod tests {
         sources.truncate(2);
         library.set_sources(sources);
         browser.settle(&library);
-        assert_eq!((browser.stop(), browser.page), (Stop::Tab, None));
+        assert_eq!((browser.stop(), browser.page), (Stop::Tab, Some(Kind::Local)));
         let mut empty = Browser::default();
         empty.settle(&Library::default());
         assert!(!empty.step(Way::Down, &Library::default()) && empty.step(Way::Left, &Library::default()));
