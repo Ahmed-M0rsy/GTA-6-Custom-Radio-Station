@@ -957,7 +957,8 @@ Config parse_config(const std::string& text)
         else if (k == "LYRICS") c.lyrics = atoi(v.c_str()) != 0;
         else if (k == "LYRICS_NOTE") c.lyrics_note = atoi(v.c_str()) != 0;
         else if (k == "LYRICS_TRACK") c.lyrics_track = atoi(v.c_str()) != 0;
-        else if (k == "LYRICS_TITLE_CHARS") c.lyrics_title_chars = std::clamp(atoi(v.c_str()), 0, 200);
+        // (A new chain here: one if-else chain this long is past what the compiler can nest.)
+        if (k == "LYRICS_TITLE_CHARS") c.lyrics_title_chars = std::clamp(atoi(v.c_str()), 0, 200);
         else if (k == "LYRICS_ARTIST_CHARS") c.lyrics_artist_chars = std::clamp(atoi(v.c_str()), 0, 200);
         else if (k == "LYRICS_X") c.lyrics_x = (float)atof(v.c_str());
         else if (k == "LYRICS_Y") c.lyrics_y = (float)atof(v.c_str());
