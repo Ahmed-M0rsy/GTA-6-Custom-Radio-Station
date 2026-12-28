@@ -1,6 +1,6 @@
 // tags.cpp  --  minimal, bounds-checked tag readers for the formats Custom can play.
 //
-// Only TITLE and ARTIST are read. Every length read from a file is checked against what is left,
+// Only TITLE, ARTIST and GENRE are read. Every length read from a file is checked against what is left,
 // so a damaged tag gives an empty result instead of a crash. Big frames/blocks we don't need
 // (cover art) are skipped with fseek rather than read.
 
@@ -157,6 +157,34 @@ std::string id3_text(const uint8_t* p, size_t n)
     return out;
 }
 
+// ---- genre ---------------------------------------------------------------------------------
+// The numbered genres of ID3v1, still written by some taggers (MP3 and MP4).
+const char* const kGenres[] = {
+    "Blues", "Classic Rock", "Country", "Dance", "Disco", "Funk", "Grunge", "Hip-Hop", "Jazz", "Metal",
+    "New Age", "Oldies", "Other", "Pop", "R&B", "Rap", "Reggae", "Rock", "Techno", "Industrial", "Alternative",
+    "Ska", "Death Metal", "Pranks", "Soundtrack", "Euro-Techno", "Ambient", "Trip-Hop", "Vocal", "Jazz+Funk",
+    "Fusion", "Trance", "Classical", "Instrumental", "Acid", "House", "Game", "Sound Clip", "Gospel", "Noise",
+    "Alternative Rock", "Bass", "Soul", "Punk", "Space", "Meditative", "Instrumental Pop", "Instrumental Rock",
+    "Ethnic", "Gothic", "Darkwave", "Techno-Industrial", "Electronic", "Pop-Folk", "Eurodance", "Dream",
+    "Southern Rock", "Comedy", "Cult", "Gangsta", "Top 40", "Christian Rap", "Pop/Funk", "Jungle",
+    "Native American", "Cabaret", "New Wave", "Psychedelic", "Rave", "Showtunes", "Trailer", "Lo-Fi", "Tribal",
+    "Acid Punk", "Acid Jazz", "Polka", "Retro", "Musical", "Rock & Roll", "Hard Rock",
+};
+std::string genre_name(unsigned n) { return n < sizeof kGenres / sizeof *kGenres ? kGenres[n] : ""; }
+
+// "17", "(17)", "(17)Rock" and "Rock" all mean Rock. "Other" and unknown numbers tell nothing.
+std::string genre_text(std::string v)
+{
+    if (!v.empty() && v[0] == '(') {
+        const size_t end = v.find(')');
+        if (end != std::string::npos && end > 1 && v.find_first_not_of("0123456789", 1) == end)
+            v = end + 1 < v.size() ? v.substr(end + 1) : v.substr(1, end - 1);
+    }
+    if (!v.empty() && v.size() < 4 && v.find_first_not_of("0123456789") == std::string::npos) v = genre_name((unsigned)atoi(v.c_str()));
+    v = clean(v);
+    return v == "Other" || v == "other" || v == "Unknown" ? std::string() : v;
+}
+
 // ---- ReplayGain values ---------------------------------------------------------------------
 bool upper_is(const std::string& s, const char* key)
 {
@@ -310,11 +338,13 @@ uint32_t parse_id3v2(FILE* f, long long at, TrackTags& t)
             if (!memcmp(fh, "TT2", 3)) want = "T";
             else if (!memcmp(fh, "TP1", 3)) want = "A";
             else if (!memcmp(fh, "TP2", 3)) want = "B";
+            else if (!memcmp(fh, "TCO", 3)) want = "G";
             else if (!memcmp(fh, "TXX", 3)) want = "X";
         } else {
             if (!memcmp(fh, "TIT2", 4)) want = "T";
             else if (!memcmp(fh, "TPE1", 4)) want = "A";
             else if (!memcmp(fh, "TPE2", 4)) want = "B";
+            else if (!memcmp(fh, "TCON", 4)) want = "G";
             else if (!memcmp(fh, "TXXX", 4)) want = "X";
         }
         if (!want || fsize == 0 || fsize > kMaxFrame) continue;
@@ -339,6 +369,7 @@ uint32_t parse_id3v2(FILE* f, long long at, TrackTags& t)
         if (want[0] == 'T' && t.title.empty()) t.title = v;
         else if (want[0] == 'A' && t.artist.empty()) t.artist = v;
         else if (want[0] == 'B' && artist2.empty()) artist2 = v;
+        else if (want[0] == 'G' && t.genre.empty()) t.genre = genre_text(v);
     }
     if (t.artist.empty()) t.artist = artist2;
     return total;
@@ -357,6 +388,7 @@ void parse_id3v1(FILE* f, long long fsize, TrackTags& t)
     };
     if (t.title.empty()) t.title = field(3);
     if (t.artist.empty()) t.artist = field(33);
+    if (t.genre.empty()) t.genre = genre_text(genre_name(b[127]));
 }
 
 // ---- Vorbis comments (FLAC, OGG) -----------------------------------------------------------
@@ -374,7 +406,7 @@ bool key_is(const uint8_t* p, size_t eq, const char* key)
 
 void parse_vorbis_comments(const uint8_t* p, size_t n, TrackTags& t)
 {
-    std::string title, artist, album_artist;
+    std::string title, artist, album_artist, genre;
     if (n < 4) return;
     const uint32_t vendor = le32(p);
     if (vendor > n - 4) return;
@@ -395,8 +427,10 @@ void parse_vorbis_comments(const uint8_t* p, size_t n, TrackTags& t)
         if (key_is(c, eq, "TITLE")) add_value(title, v);
         else if (key_is(c, eq, "ARTIST")) add_value(artist, v);
         else if (key_is(c, eq, "ALBUMARTIST") || key_is(c, eq, "ALBUM ARTIST")) add_value(album_artist, v);
+        else if (key_is(c, eq, "GENRE")) { if (genre.empty()) genre = genre_text(v); }
         else replaygain_value(std::string((const char*)c, eq), v, t);
     }
+    if (t.genre.empty()) t.genre = genre;
     if (t.title.empty()) t.title = title;
     if (t.artist.empty()) t.artist = artist.empty() ? album_artist : artist;
 }
@@ -499,6 +533,7 @@ void parse_wav(FILE* f, long long fsize, TrackTags& t)
                 const std::string v = from_8bit(b.data() + p + 8, vn);
                 if (!memcmp(b.data() + p, "INAM", 4)) add_value(title, v);
                 else if (!memcmp(b.data() + p, "IART", 4)) add_value(artist, v);
+                else if (!memcmp(b.data() + p, "IGNR", 4) && t.genre.empty()) t.genre = genre_text(v);
                 p += 8 + n + (n & 1);
             }
         } else if (!memcmp(h, "id3 ", 4) || !memcmp(h, "ID3 ", 4)) {
@@ -588,6 +623,12 @@ void parse_mp4(FILE* f, long long fsize, TrackTags& t)
         if (ty[0] == 0xA9 && !memcmp(item.type + 1, "nam", 3)) add_value(title, mp4_data_text(f, data));
         else if (ty[0] == 0xA9 && !memcmp(item.type + 1, "ART", 3)) add_value(artist, mp4_data_text(f, data));
         else if (!memcmp(item.type, "aART", 4)) add_value(album_artist, mp4_data_text(f, data));
+        else if (ty[0] == 0xA9 && !memcmp(item.type + 1, "gen", 3)) t.genre = genre_text(mp4_data_text(f, data));
+        else if (!memcmp(item.type, "gnre", 4) && t.genre.empty()) {   // a number, one more than ID3v1's
+            uint8_t n[2];
+            if (data.end - data.body >= 10 && read_at(f, data.body + 8, n, 2) && (n[0] | n[1]))
+                t.genre = genre_text(genre_name((unsigned)(n[0] << 8 | n[1]) - 1));
+        }
     }
     if (t.title.empty()) t.title = title;
     if (t.artist.empty()) t.artist = artist.empty() ? album_artist : artist;

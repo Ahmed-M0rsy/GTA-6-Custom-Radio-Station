@@ -338,6 +338,9 @@ to 12 digits of your own there, or delete the file for a new one, then restart.
 Songs lists each source's songs, with a search: tap one to play it now, or the
 button next to it to play it next. Links adds and removes YouTube, YouTube Music
 and SoundCloud links. Radio streams and music apps have no song list there.
+Songs also show their genre and tempo (BPM), and can be filtered by both. The
+tempo is worked out on your PC. YouTube tells no genre: turn on Controls > Look
+up genres to have them looked up (sends title and artist to Apple's iTunes Search).
 
 IN-GAME SETTINGS
 ----------------

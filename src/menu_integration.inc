@@ -67,6 +67,7 @@ static void apply_live_option(const fm::menu::Field& f) {
         if (g_cfg.phone_remote) fm::phone_start(&logf,g_dir,g_cfg.phone_remote_port);
         else fm::phone_stop();
     }
+    if (f.key=="phone_remote" || f.key=="song_genres") fm::song_info_use(g_cfg.phone_remote,g_cfg.song_genres);
     if (f.key=="club_lights") fm::real_station_set_beat(g_cfg.club_lights);
     if ((f.key=="station_name" || f.key=="song_lines") && g_cfg.wheel_mode && g_cfg.custom_text && fm::text_hook_ready()) {
         const auto np=g_engine.now_playing();

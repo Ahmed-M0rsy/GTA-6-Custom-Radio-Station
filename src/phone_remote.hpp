@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 
+#include "song_info.hpp"
 #include "youtube.hpp"
 
 namespace fm {
@@ -48,6 +49,8 @@ struct PhoneState {
     int source = 0;
     std::vector<PhoneSource> sources;   // those on the station now
     std::wstring song;                  // the song playing now, as in the source's list (empty = not from a list)
+    std::shared_ptr<const SongFacts> facts;   // genres and tempos, by song
+    unsigned facts_no = 0;              // set by phone_publish: another number = more is known
     std::vector<PhoneQueued> queued;    // of the source playing
     std::vector<PhoneLink> links;       // your YouTube / SoundCloud links
 };
