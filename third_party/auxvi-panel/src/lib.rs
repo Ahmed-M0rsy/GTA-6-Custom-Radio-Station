@@ -103,6 +103,7 @@ pub struct CFrame {
     said: *const c_char,
     hints: *const CHint,
     hint_count: i32,
+    volume: f32,
 }
 
 #[repr(C)]
@@ -202,6 +203,7 @@ impl Panel {
             }
         }
         (playing.seconds, playing.length) = (frame.seconds, frame.length);
+        playing.volume = frame.volume;
         (playing.paused, playing.shuffle, playing.repeat) = (frame.paused, frame.shuffle, frame.repeat);
         (self.foot.names, self.accent) = (Names::of(frame.buttons), frame.accent);
     }

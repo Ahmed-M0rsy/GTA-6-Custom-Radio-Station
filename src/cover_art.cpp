@@ -12,6 +12,8 @@
 #include <algorithm>
 #include <cwchar>
 
+#include "server_music.hpp"
+
 namespace fm {
 namespace {
 
@@ -195,12 +197,14 @@ void CoverArt::start(LogFn log)
     stop();
     log_ = log;
     quit_ = false;
+    quitting_ = false;
     thread_ = std::thread([this] { worker(); });
 }
 
 void CoverArt::stop()
 {
     if (!thread_.joinable()) return;
+    quitting_ = true;
     {
         std::lock_guard<std::mutex> lk(mu_);
         quit_ = true;
@@ -214,6 +218,47 @@ void CoverArt::stop()
     image_.reset();
     done_key_.clear();
     mem_.clear();
+}
+
+// A YouTube song's picture: its video's thumbnail (480 x 360, the picture between bars of 45), kept in cache\covers as
+// the cover library keeps it, and cut to its middle square. Downloaded once. (A song saved from YouTube has no picture
+// of its own: the card and the wheel showed none, #171.)
+bool CoverArt::youtube_picture(const std::string& id, std::shared_ptr<const CoverImage>& out)
+{
+    if (id.empty() || id.size() > 16 ||
+        id.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_") != std::string::npos)
+        return false;
+    const std::wstring file = covers_dir_ + L"\\" + std::wstring(id.begin(), id.end()) + L".jpg";
+    if (GetFileAttributesW(file.c_str()) == INVALID_FILE_ATTRIBUTES) {
+        static unsigned long long offline_until = 0;   // no answer: not asked again for a while
+        if (GetTickCount64() < offline_until) return false;
+        server::Get get;
+        get.url = "https://i.ytimg.com/vi/" + id + "/hqdefault.jpg";
+        get.receive_ms = 8000;
+        get.quit = &quitting_;
+        std::string body;
+        const unsigned long status = server::http_get(get, &body);
+        if (!status) offline_until = GetTickCount64() + 30000;
+        if (status != 200 || body.empty()) return false;
+        const size_t cut = covers_dir_.find_last_of(L"\\");
+        if (cut != std::wstring::npos) CreateDirectoryW(covers_dir_.substr(0, cut).c_str(), nullptr);
+        CreateDirectoryW(covers_dir_.c_str(), nullptr);
+        const std::wstring part = file + L".part";
+        bool written = false;
+        if (FILE* f = _wfopen(part.c_str(), L"wb")) {
+            written = fwrite(body.data(), 1, body.size(), f) == body.size();
+            written = fclose(f) == 0 && written;
+        }
+        if (!written || !MoveFileExW(part.c_str(), file.c_str(), MOVEFILE_REPLACE_EXISTING)) {
+            DeleteFileW(part.c_str());
+            return false;
+        }
+    }
+    auto img = std::make_shared<CoverImage>();
+    if (!cover_square_picture(file, kMaxSide, 0.75f, img->rgba)) return false;
+    img->w = img->h = kMaxSide;
+    out = std::move(img);
+    return true;
 }
 
 bool CoverArt::load(const Request& r, std::shared_ptr<const CoverImage>& out)
@@ -233,6 +278,7 @@ bool CoverArt::load(const Request& r, std::shared_ptr<const CoverImage>& out)
                     if (shell_picture(r.file, bytes)) ok = decode_memory(f.Get(), bytes, out);
                 }
             }
+            if (!ok && !r.youtube.empty() && !covers_dir_.empty()) ok = youtube_picture(r.youtube, out);
             if (!ok && !r.fallback.empty()) ok = decode_file(f.Get(), r.fallback, out);   // the station's own logo
         }
     }
@@ -283,7 +329,8 @@ void CoverArt::worker()
 
 std::shared_ptr<const CoverImage> CoverArt::tick(const std::string& key, const std::wstring& file,
                                                  const std::shared_ptr<const std::vector<uint8_t>>& art,
-                                                 const std::string& what, const std::wstring& fallback, bool* done)
+                                                 const std::string& what, const std::wstring& fallback, bool* done,
+                                                 const std::string& youtube)
 {
     if (done) *done = false;
     if (key.empty()) return {};
@@ -292,7 +339,7 @@ std::shared_ptr<const CoverImage> CoverArt::tick(const std::string& key, const s
         std::lock_guard<std::mutex> lk(mu_);
         if (key != want_key_) {
             want_key_ = key;
-            want_ = Request{key, file, art, what, fallback};
+            want_ = Request{key, file, art, what, fallback, youtube};
             image_.reset();
             done_key_.clear();
             pending_ = true;

@@ -73,6 +73,7 @@ typedef struct auxvi_frame {
     const char* said;     /* shown in the foot for as long as it isn't empty */
     const auxvi_hint* hints;
     int32_t hint_count;
+    float volume;         /* the station's volume, 0 to 1, shown under the song's time; below 0: not shown */
 } auxvi_frame;
 
 enum {

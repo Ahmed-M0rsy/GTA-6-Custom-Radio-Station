@@ -279,14 +279,14 @@ impl Stay {
             return if over { self.leave(Why::LetGo, now) } else { Vec::new() };
         }
         let mut acts = Vec::new();
-        acts.extend(pad.fresh(keys::X).then_some(Act::Asked(Asked::Pause)));
-        acts.extend(pad.fresh(keys::Y).then_some(Act::Song(true)));
+        // X, Y and the D-pad are the mod's in here: its own wheel controls (play / pause, songs, volume, ...) work as
+        // on the wheel. The panel moves with the right stick alone.
+        let _ = rolled;
         const MOVES: [(u32, u32, Way); 4] = [(keys::STICK_UP, keys::UP, Way::Up), (keys::STICK_DOWN, keys::DOWN, Way::Down), (keys::STICK_LEFT, keys::LEFT, Way::Left), (keys::STICK_RIGHT, keys::RIGHT, Way::Right)];
-        let mut fresh: Vec<Button> = MOVES.iter().filter(|(stick, key, _)| pad.fresh(*stick) || rolled == Some(*key)).map(|(.., way)| Button::Move(*way)).collect();
+        let mut fresh: Vec<Button> = MOVES.iter().filter(|(stick, _, _)| pad.fresh(*stick)).map(|(.., way)| Button::Move(*way)).collect();
         fresh.extend([(keys::A, Button::Take), (keys::B, Button::Back)].into_iter().filter(|(key, _)| pad.fresh(*key)).map(|(_, button)| button));
-        let on = self.rolled;
         let down = |button: Button| match button {
-            Button::Move(way) => MOVES.iter().any(|(stick, key, to)| *to == way && (pad.down(*stick) || on == Some(*key))),
+            Button::Move(way) => MOVES.iter().any(|(stick, _, to)| *to == way && pad.down(*stick)),
             Button::Take => pad.down(keys::A),
             Button::Back => pad.down(keys::B),
         };

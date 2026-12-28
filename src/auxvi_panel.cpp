@@ -427,7 +427,15 @@ void panel_stop()
 
 bool panel_on() { return g_on; }
 bool panel_shown() { return g_on && auxvi_panel_state() != 0; }
-uint16_t panel_pad(uint16_t buttons) { return g_on ? auxvi_panel_pad(buttons) : buttons; }
+// The mod's own reading of the pad: in the library only A and B are the panel's (and D-pad Left stays held for the
+// wheel). X, Y and the D-pad Up / Down / Right reach the mod's wheel controls as on the wheel itself; the game doesn't
+// see them (hold.rs).
+uint16_t panel_pad(uint16_t buttons)
+{
+    if (!g_on) return buttons;
+    constexpr uint16_t kMods = 0x0001 | 0x0002 | 0x0008 | 0x4000 | 0x8000;   // D-pad Up, Down, Right, X, Y (XInput)
+    return uint16_t(auxvi_panel_pad(buttons) | (buttons & kMods));
+}
 PanelPadAsItIs::PanelPadAsItIs() { if (g_on) auxvi_panel_plain(true); }
 PanelPadAsItIs::~PanelPadAsItIs() { if (g_on) auxvi_panel_plain(false); }
 
@@ -549,6 +557,7 @@ std::vector<PanelAsk> panel_tick(const PanelTick& t)
     f.said = now < g_said_until ? g_said.c_str() : t.note.c_str();
     f.hints = hints.data();
     f.hint_count = (int)hints.size();
+    f.volume = t.volume;
     auxvi_asked out[8];
     const int n = auxvi_panel_tick(&f, out, (int)std::size(out));
     if (auxvi_panel_state()) g_wake.notify_one();   // the covers it wants now

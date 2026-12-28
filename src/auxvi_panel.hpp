@@ -49,6 +49,7 @@ struct PanelTick {
     std::wstring song, file;     // what plays: its file or id, and the file its sound comes from
     std::shared_ptr<const std::vector<uint8_t>> art;   // the playing app's picture
     double pos_s = 0, len_s = 0;
+    float volume = -1.f;         // the station's volume, 0 to 1, as a bar under the song's time (below 0: none)
     std::string note;            // a message of the mod's, shown in the panel's foot
     std::vector<ControlHint> controls;   // the wheel's own buttons
 };

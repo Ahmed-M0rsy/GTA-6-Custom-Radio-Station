@@ -4189,15 +4189,23 @@ WORD library_keys(int16_t (&stick)[2])
     const auto down = [](int key) { return (GetAsyncKeyState(key) & 0x8000) != 0; };
     stick[0] = (int16_t)((down('L') - down('J')) * 32767);
     stick[1] = (int16_t)((down('I') - down('K')) * 32767);
-    return WORD((down(VK_RETURN) ? XINPUT_GAMEPAD_A : 0) | (down(VK_BACK) ? XINPUT_GAMEPAD_B : 0) |
-                (down(VK_SPACE) ? XINPUT_GAMEPAD_X : 0) | (down('F') ? XINPUT_GAMEPAD_Y : 0));
+    // (Only Enter and Backspace: every other key does what the mod's keyboard controls say, as on the wheel.)
+    return WORD((down(VK_RETURN) ? XINPUT_GAMEPAD_A : 0) | (down(VK_BACK) ? XINPUT_GAMEPAD_B : 0));
 }
 
 // wheel: it is open on Custom or one of your stations, and faded in this far. volume: changes the station's volume,
 // gives the new one. tune: puts the car's radio on a station (its hash), true when the game took it.
-void library_tick(bool wheel, bool focused, float fade, const std::function<int(int)>& volume,
+void library_tick(bool wheel_open, bool focused, float fade, const std::function<int(int)>& volume,
                   const std::function<bool(uint32_t)>& tune)
 {
+    // Custom or one of your stations tuned in the car, held over the game's short gaps: while the wheel is open the
+    // game can report the radio between stations for a moment, and the panel took that for tuning away: it closed,
+    // came back on its Home page (while you scrolled a playlist) and its footer flipped between its own buttons and
+    // the wheel's.
+    static unsigned long long s_live_ms = 0;
+    if (our_live()) s_live_ms = GetTickCount64();
+    const bool live = s_live_ms && GetTickCount64() - s_live_ms < 2500;
+    const bool wheel = wheel_open && live;
     // The Cover library switch in the settings (live): started or stopped here, on the game's script thread.
     if (g_panel_check.exchange(false)) {
         if (g_cfg.auxvi_panel && g_cfg.wheel_mode && !fm::panel_on() && g_host.get() &&
@@ -4231,7 +4239,7 @@ void library_tick(bool wheel, bool focused, float fade, const std::function<int(
     fm::RadioEngine& e = engine_no ? *g_xeng[engine_no - 1] : g_engine;   // Custom, or one of your stations
     fm::PanelTick t;
     t.wheel = wheel;
-    t.tuned = our_live();
+    t.tuned = live;
     t.pad = g_pad_raw;
     std::copy_n(g_pad_right, 2, t.stick);
     // Opened without a controller's D-pad Left, the wheel is the keyboard's until it closes.
@@ -4268,6 +4276,7 @@ void library_tick(bool wheel, bool focused, float fade, const std::function<int(
         t.art = np.art;
         t.pos_s = np.pos_s;
         t.len_s = np.len_s;
+        t.volume = (float)e.volume() / 100.f;
         int of = -1;
         double pos = 0;
         if (!e.now_song(of, t.song, pos) || of != source) t.song.clear();
@@ -5257,7 +5266,7 @@ void VISE_CALL on_tick(void*, double dt)
         }
         return volume_saves.adjust(custom, delta, g_vol_ms);
     };
-    library_tick(wheel_open && our_live(), focused, session.fade.sample(now), [&](int d) { return adjust_level(true, d); },
+    library_tick(wheel_open, focused, session.fade.sample(now), [&](int d) { return adjust_level(true, d); },
                  [&](uint32_t hash) {
                      return in_vehicle &&
                             inv.try_call<bool>(N::AUDIO::_CHANGE_ENTITY_RADIO_STATION, veh, hash, true, false).value_or(false);
@@ -5420,8 +5429,19 @@ void VISE_CALL on_tick(void*, double dt)
                        (np.art ? std::to_string(reinterpret_cast<size_t>(np.art.get())) : "-");
             const std::string what = np.artist.empty() ? np.title : np.artist + " - " + np.title;
             if (!fallback.empty()) key += "\x1f" + narrow(fallback);
+            // A YouTube song (its id: 11 letters, digits, - or _): the video's thumbnail when the file has no picture.
+            std::string youtube;
+            {
+                int of = -1;
+                std::wstring song;
+                double pos = 0;
+                fm::RadioEngine& ce = cur_engine();
+                if (ce.now_song(of, song, pos) && of == ce.station_index() && song.size() == 11 &&
+                    song.find_first_not_of(L"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_") == std::wstring::npos)
+                    youtube = narrow(song);
+            }
             bool done = false;
-            auto img = g_cover.tick(key, file, np.art, what, fallback, &done);
+            auto img = g_cover.tick(key, file, np.art, what, fallback, &done, youtube);
             if (wheel_cover && done) fm::logo_cover_set(x_here() && g_cur_x >= 0 ? g_cur_x + 1 : 0, img);
             if (card_cover) o.np_cover = std::move(img);
         }
@@ -6011,6 +6031,7 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info)
     std::vector<int> yt_station;
     g_data_dir = dir;
     g_lyrics.start(&logf, dir);
+    g_cover.set_covers_dir(dir + L"\\cache\\covers");
     g_cover.start(&logf);
     g_yt_txt_time = file_time(dir + L"\\youtube.txt");
     const auto startup_source_limit = library_slot_limit();

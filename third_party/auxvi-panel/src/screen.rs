@@ -32,6 +32,8 @@ const NOW_PAD: i32 = 16;
 const NOW_COVER: u32 = 316;
 const NOW_COVER_TOP: i32 = NOW[1] + 44;
 const NOW_BAR: i32 = NOW_COVER_TOP + NOW_COVER as i32 + 136;
+/// The volume bar, this far under the song's bar (under its time).
+const VOLUME_BELOW: i32 = 48;
 /// The library, on the right.
 const LEFT: i32 = 388;
 const RIGHT: i32 = 1544;
@@ -118,6 +120,8 @@ pub struct Playing {
     pub paused: bool,
     pub shuffle: bool,
     pub repeat: bool,
+    /// The station's volume, 0 to 1; below 0 not shown.
+    pub volume: f32,
 }
 
 impl Playing {
@@ -269,6 +273,10 @@ impl Screen {
             let [x, y, w, _] = on_screen([(NOW[0] + NOW_PAD) as f32, NOW_BAR as f32, NOW_COVER as f32, 0.0]);
             sprites.extend(progress(playing, [x, y, w], accent));
         }
+        if playing.volume >= 0.0 {
+            let [x, y, w, _] = on_screen([(NOW[0] + NOW_PAD) as f32, (NOW_BAR + VOLUME_BELOW) as f32, NOW_COVER as f32, 0.0]);
+            sprites.extend(volume_bar(playing.volume, [x, y, w], accent));
+        }
         sprites
     }
 }
@@ -281,6 +289,22 @@ fn progress(playing: &Playing, [x, y, width]: [f32; 3], accent: Color) -> Vec<Sp
     let (elapsed, length) = (clock(playing.seconds.min(playing.length)), clock(playing.length));
     sprites.extend(digits(&elapsed, x, y + 12.0));
     sprites.extend(digits(&length, x + width - length.len() as f32 * DIGIT[0], y + 12.0));
+    sprites
+}
+
+/// The volume under the song's time: the same bar as the song's (its width, its line, its knob), the level in the
+/// listener's colour and the number at the right. A speaker sign stands at the left in place of a time.
+fn volume_bar(level: f32, [x, y, width]: [f32; 3], accent: Color) -> Vec<Sprite> {
+    let level = level.clamp(0.0, 1.0);
+    let mut sprites = vec![piece(BLOCK, [x, y, width, 4.0], BAR), piece(BLOCK, [x, y, width * level, 4.0], accent)];
+    sprites.extend(nine(ROUND_AT, [x + width * level - 6.0, y - 4.0, 12.0, 12.0], WHITE));
+    let number = format!("{}", (level * 100.0).round() as i32);
+    sprites.extend(digits(&number, x + width - number.len() as f32 * DIGIT[0], y + 12.0));
+    // A small speaker: its box and its cone, then two lines of sound.
+    sprites.push(piece(BLOCK, [x, y + 20.0, 5.0, 8.0], GREY));
+    sprites.push(piece(BLOCK, [x + 5.0, y + 17.0, 4.0, 14.0], GREY));
+    sprites.push(piece(BLOCK, [x + 12.0, y + 20.0, 2.0, 8.0], GREY));
+    sprites.push(piece(BLOCK, [x + 16.0, y + 18.0, 2.0, 12.0], GREY));
     sprites
 }
 
@@ -464,7 +488,8 @@ impl Brush<'_> {
         self.canvas.text_in(self.fonts, Face::Bold, 24.0, left, under + 40.0, room, WHITE, &playing.title);
         self.canvas.text_in(self.fonts, Face::Regular, 18.0, left, under + 70.0, room, WHITE, &playing.by);
         self.canvas.text_in(self.fonts, Face::Regular, 15.0, left, under + 98.0, room, GREY, &playing.from);
-        self.canvas.text_mid(self.fonts, Face::Bold, 15.0, middle, (NOW_BAR + 70) as f32, if playing.paused { WHITE } else { self.accent }, &playing.state());
+        // Under the song's time and the volume bar (sprites, drawn each frame).
+        self.canvas.text_mid(self.fonts, Face::Bold, 15.0, middle, (NOW_BAR + 104) as f32, if playing.paused { WHITE } else { self.accent }, &playing.state());
     }
 
     /// The pages along the top: the one in view filled in the listener's colour with dark letters and a bar under it;
@@ -702,11 +727,12 @@ fn entries(foot: &Foot, take: &str, back: &str) -> Vec<(Vec<String>, String)> {
         Names::Keyboard => ("I J K L", "K", ["J", "L", "I", "K"]),
         _ => ("R-stick", "R-stick \u{2193}", ["\u{2190}", "\u{2192}", "\u{2191}", "\u{2193}"]),
     };
-    if foot.inside {
-        return vec![part(&[stick], "Move"), part(&[a], take), part(&[b], back), part(&[x], "Pause"), part(&[y], "Next"), part(&["Hold", a, "+", left, right], "Song"), part(&["Hold", b, "+", up, lower], "Volume")];
-    }
-    let mut entries = vec![part(&[down], "Browse")];
-    entries.extend(foot.wheel.iter().map(|[does, buttons]| {
+    let _ = (x, y, left, right, up, lower);
+    // Inside, the stick, A and B are the panel's; every other button does what the mod's controls say it does on the
+    // wheel, so those are listed as the mod has them (the ones on A, B or the right stick can't be used in here).
+    let mut entries = if foot.inside { vec![part(&[stick], "Move"), part(&[a], take), part(&[b], back)] } else { vec![part(&[down], "Browse")] };
+    let taken = |buttons: &str| foot.inside && buttons.split(' ').any(|word| word == a || word == b || word.starts_with("R-stick") || word == "I" || word == "J" || word == "K" || word == "L");
+    entries.extend(foot.wheel.iter().filter(|[_, buttons]| !taken(buttons)).map(|[does, buttons]| {
         // "RB + A" and "LB / RB" as their buttons, with the word between them.
         let mut names = Vec::new();
         for word in buttons.split(' ') {
