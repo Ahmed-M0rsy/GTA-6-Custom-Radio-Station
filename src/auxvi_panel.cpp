@@ -40,6 +40,7 @@ struct Folder {
     std::string id, name;
     std::vector<std::wstring> files;
     uint32_t version = 0;
+    int station = -1;   // a station's own folder (PanelSource::files): its source; -1 = one of the music folder's
 };
 using Folders = std::shared_ptr<const std::vector<Folder>>;
 
@@ -51,6 +52,21 @@ std::atomic<bool> g_quit{false};
 bool g_files_new = false;
 std::vector<std::wstring> g_files;         // the music folder's songs, not sorted into folders yet
 Folders g_folders;
+Folders g_station_folders;   // your stations' own folders (Multiple stations), from panel_set_sources
+// The music folder's folders and the stations' together (under g_mu), made again when either changes.
+Folders all_folders()
+{
+    static Folders s_all, s_music, s_stations;
+    if (!s_all || s_music != g_folders || s_stations != g_station_folders) {
+        auto all = std::make_shared<std::vector<Folder>>();
+        if (g_folders) all->insert(all->end(), g_folders->begin(), g_folders->end());
+        if (g_station_folders) all->insert(all->end(), g_station_folders->begin(), g_station_folders->end());
+        s_all = all;
+        s_music = g_folders;
+        s_stations = g_station_folders;
+    }
+    return s_all;
+}
 std::vector<PanelSource> g_sources;
 struct Job { std::string id; size_t at = 0; };
 std::deque<Job> g_jobs;                    // sources whose songs are to be listed, from this one on
@@ -214,7 +230,7 @@ bool list_songs(Job& job)
     PanelSource list;
     {
         std::lock_guard<std::mutex> lk(g_mu);
-        folders = g_folders;
+        folders = all_folders();
         for (const PanelSource& s : g_sources)
             if (s.id == id) list = s;
     }
@@ -290,7 +306,7 @@ bool load_cover(const std::string& key, int side, std::vector<uint8_t>& rgba)
     PanelSource list;
     {
         std::lock_guard<std::mutex> lk(g_mu);
-        folders = g_folders;
+        folders = all_folders();
         for (const PanelSource& s : g_sources)
             if (s.id == what) list = s;
     }
@@ -401,6 +417,7 @@ void panel_stop()
     auxvi_panel_stop();
     std::lock_guard<std::mutex> lk(g_mu);
     g_folders.reset();
+    g_station_folders.reset();
     g_sources.clear();
     g_files.clear();
     g_jobs.clear();
@@ -442,7 +459,22 @@ void panel_set_sources(std::vector<PanelSource> sources)
     }
     struct Row { std::string id, name, cover; int kind; uint32_t count, version; };
     std::vector<Row> rows;
+    auto own = std::make_shared<std::vector<Folder>>();   // the stations' folders
     for (const PanelSource& s : sources) {
+        if (s.kind == AUXVI_LOCAL && s.files) {   // one of your stations: its folder, one cover
+            if (s.files->empty()) continue;
+            Folder f;
+            f.id = s.id;
+            f.name = s.name;
+            f.files = *s.files;
+            f.station = s.station;
+            f.version = 2166136261u;
+            for (const std::wstring& file : f.files)
+                for (wchar_t c : file) f.version = (f.version ^ c) * 16777619u;
+            rows.push_back({f.id, f.name, "d:" + f.id, s.kind, (uint32_t)f.files.size(), f.version});
+            own->push_back(std::move(f));
+            continue;
+        }
         if (s.kind == AUXVI_LOCAL) {   // a cover for each folder with songs
             if (folders)
                 for (const Folder& f : *folders)
@@ -453,6 +485,15 @@ void panel_set_sources(std::vector<PanelSource> sources)
         Seen& seen = g_seen[s.id];
         if (seen.tracks != s.tracks) { seen.tracks = s.tracks; ++seen.version; }
         rows.push_back({s.id, s.name, "d:" + s.id, s.kind, (uint32_t)s.tracks->size(), seen.version});
+    }
+    {
+        std::lock_guard<std::mutex> lk(g_mu);
+        // Kept as it was while the same: the covers and song lists already read stay valid.
+        bool same = g_station_folders && g_station_folders->size() == own->size();
+        for (size_t i = 0; same && i < own->size(); ++i)
+            same = (*g_station_folders)[i].id == (*own)[i].id && (*g_station_folders)[i].version == (*own)[i].version &&
+                   (*g_station_folders)[i].station == (*own)[i].station && (*g_station_folders)[i].name == (*own)[i].name;
+        if (!same) g_station_folders = own->empty() ? nullptr : Folders(own);
     }
     std::vector<auxvi_source> out;
     for (const Row& r : rows) out.push_back({r.id.c_str(), r.name.c_str(), r.cover.c_str(), r.kind, r.count, r.version});
@@ -472,7 +513,7 @@ std::vector<PanelAsk> panel_tick(const PanelTick& t)
     if (wheel || auxvi_panel_state()) {   // else only its button state goes on
         std::lock_guard<std::mutex> lk(g_mu);
         sources = g_sources;
-        folders = g_folders;
+        folders = all_folders();
         g_art = t.art;
     }
     if (t.art) cover = "a:" + std::to_string(reinterpret_cast<size_t>(t.art.get()));
@@ -529,8 +570,10 @@ std::vector<PanelAsk> panel_tick(const PanelTick& t)
             const std::string want = out[i].song ? out[i].song : "";
             const size_t dice = (size_t)now;
             if (const Folder* folder = find_folder(folders, id)) {
-                for (const PanelSource& s : sources)
-                    if (s.kind == AUXVI_LOCAL) a.station = s.station;
+                if (folder->station >= 0) a.station = folder->station;   // a station's own folder
+                else
+                    for (const PanelSource& s : sources)
+                        if (s.kind == AUXVI_LOCAL && !s.files) a.station = s.station;
                 a.song = !want.empty() ? server::widen(want) : folder->files[t.shuffle ? dice % folder->files.size() : 0];
             } else {
                 for (const PanelSource& s : sources)

@@ -26,15 +26,18 @@ namespace fm {
 
 // One of Custom's sources. kind: AUXVI_LOCAL (your music folder: a cover for each folder in it) or a list of songs.
 struct PanelSource {
-    int station = -1;            // its place in the engine
+    int station = -1;            // its place in the engine (the mod may number its engines' sources as it likes)
     int kind = 0;                // AUXVI_LOCAL, AUXVI_YOUTUBE, AUXVI_PLEX, AUXVI_SUBSONIC
     std::string id, name;
     std::shared_ptr<const std::vector<YtTrack>> tracks;   // null for AUXVI_LOCAL
+    // AUXVI_LOCAL with files: a folder of songs of its own (one of your stations, Multiple stations), one cover. Without:
+    // your music folder, a cover for each folder in it. Its id is then "local:" and the station's folder.
+    std::shared_ptr<const std::vector<std::wstring>> files;
 };
 
 struct PanelTick {
-    bool wheel = false;          // the wheel is open on Custom (the panel comes while `pad` has D-pad Left down)
-    bool tuned = false;          // you sit in a car whose radio is on Custom
+    bool wheel = false;          // the wheel is open on Custom or one of your stations (the panel comes while `pad` has D-pad Left down)
+    bool tuned = false;          // you sit in a car whose radio is on Custom or one of your stations
     float fade = 1.f;            // the wheel HUD's fade
     float shape = 0.f;           // the game picture's width / height
     uint32_t color = 0;          // RGBA, for what is chosen or on

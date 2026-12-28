@@ -131,6 +131,32 @@ extern "C" uintptr_t cr_vise_route(const unsigned char* entry) noexcept {
     via_vise=route!=0;
     return route;
 }
+// VISE 1.2 hooks the same three Settings functions as the radio (its native Settings Pages). Is the jump at `at`
+// VISE's own: an E9 / EB / FF 25 jump (or a short chain of them, a hook library's relay) that ends inside
+// vise_core.dll? Then the radio hooks in front of it: VISE's detours pass the call on untouched unless one of its own
+// pages is being opened, and the radio's do the same for theirs.
+extern "C" bool cr_vise_owns(uintptr_t at) noexcept {
+    const HMODULE core=GetModuleHandleW(L"vise_core.dll");
+    if(!core)return false;
+    const auto lo=reinterpret_cast<uintptr_t>(core);
+    uintptr_t hi=0;
+    __try{
+        const auto* dos=reinterpret_cast<const IMAGE_DOS_HEADER*>(core);
+        const auto* nt=reinterpret_cast<const IMAGE_NT_HEADERS64*>(reinterpret_cast<const uint8_t*>(core)+dos->e_lfanew);
+        hi=lo+nt->OptionalHeader.SizeOfImage;
+        for(int hop=0;hop<4 && at;++hop){
+            if(at>=lo && at<hi)return hop>0;   // reached VISE through at least one jump
+            const auto* b=reinterpret_cast<const uint8_t*>(at);
+            if(b[0]==0xE9)at=at+5+uintptr_t(intptr_t(*reinterpret_cast<const int32_t*>(b+1)));
+            else if(b[0]==0xEB)at=at+2+uintptr_t(intptr_t(int8_t(b[1])));
+            else if(b[0]==0xFF && b[1]==0x25)at=*reinterpret_cast<const uintptr_t*>(at+6+uintptr_t(intptr_t(*reinterpret_cast<const int32_t*>(b+2))));
+            else return false;
+        }
+        return at>=lo && at<hi;
+    }__except(EXCEPTION_EXECUTE_HANDLER){
+        return false;
+    }
+}
 // Only the prevalidated native Settings callbacks are registered.
 // Defer activation until all of them and the sidebar are ready.
 extern "C" uintptr_t cr_prepare(uintptr_t target,uintptr_t hook,const uint8_t* entry,size_t entry_len){
