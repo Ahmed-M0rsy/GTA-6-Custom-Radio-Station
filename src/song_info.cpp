@@ -426,6 +426,7 @@ private:
                 next_ask_ += rest ? g_set.rest_ms : (unsigned long long)g_set.pace_ms << no_answer_;
                 if (g_set.log && (rest || no_answer_ == 1))
                     g_set.log("songs: no genre answer (%lu); asking again in %llu s", status, (next_ask_ - GetTickCount64()) / 1000);
+                if (rest) no_answer_ = 0;   // rested: a few tries again
                 look_.push_back(j);
                 return;
             }
@@ -561,7 +562,7 @@ bool genre_answer(const std::string& text, const SongName& name, double len_s, s
         const int sounds = letters ? sounds_same(a, artist) : 0;
         int same_title = title.empty() ? 0 : t == title || whole == title ? 2 : holds(t, title) ? 1 : 0;
         if (!same_title && has_arabic(track) != has_arabic(name.title)) same_title = sounds_same(t, title) == 2;
-        const bool same_artist = holds(a, artist) || sounds == 2 || (sounds == 1 && same_title);
+        const bool same_artist = holds(a, artist) || sounds == 2 || (sounds == 1 && (same_title || title.empty()));
         if (same_artist) ++by_artist[g];
         // Two of three: the artist, the title, the length. A video can be a bit longer than the song, so an artist that
         // is only written in other letters there gets more room than another artist.

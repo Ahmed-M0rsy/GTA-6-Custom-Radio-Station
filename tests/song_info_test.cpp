@@ -152,6 +152,8 @@ static void check_names()
     T(genre(old, ahwak, halim, 0) == "Arabic Pop" && genre(old, leila, fairouz, 0) == "Arabic" && genre(old, leila, thoma, 0) == "Tarab" && genre(old, leila, ahmad, 0) == "");
     T(genre(answer({result("Oum Kalsoum", "Alf Leila", "Tarab", 0)}), ahwak, thoma, 0) == "Tarab");
     T(genre(old, "Something", "Kylie", 0) == "" && genre(answer({result("Ahmed", "Song", "Arabic", 1)}), "Song", "Hamada", 0) == "");   // both in Latin letters: as written
+    const char* wegz = "\xD9\x88\xD9\x8A\xD8\xAC\xD8\xB2";   // few letters: enough when only the artist was asked for
+    T(genre(answer({result("Wegz", "Other", "Rap", 0)}), "", wegz, 0) == "Rap" && genre(answer({result("Wegz", "Other", "Rap", 0)}), leila, wegz, 0) == "");
     T(fm::genre_url({"", "Daft Punk"}, "US").ends_with("&term=Daft+Punk") && fm::genre_url({"", ""}, "US").empty());
     T(genre(answer({result("Ahmad", "Leila", "Arabic", 200)}), "Leila", "Omar", 207) == "");
     T(genre(answer({}), "A", "B", 0) == "" && genre(answer({result("B", "A", "Music", 1)}), "A", "B", 0) == "");
