@@ -598,4 +598,13 @@ void logo_off_stop()
     }
 }
 
+std::string picture_square_jpeg(const std::vector<uint8_t>& rgba, int w, int h, int px)
+{
+    CoverImage img;
+    img.w = w;
+    img.h = h;
+    img.rgba = rgba;
+    return square_jpeg_rgba(img, px, 0.9f);
+}
+
 } // namespace fm

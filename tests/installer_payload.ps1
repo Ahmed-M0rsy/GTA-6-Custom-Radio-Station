@@ -204,8 +204,8 @@ try {
         function Set-LarpMnk($dir) { throw 'Unexpected input configuration change' }
         function Get-LatestRelease { throw 'Unexpected release lookup' }
         # Keeping a tested loader should not produce a compatibility warning.
-        # VISE 1.1.0 ships "abi": "1.1" in vise-bundle.json. Its SDK reports 1.10.
-        foreach ($pair in '0.4.0:1.1','0.5.0:1.5','1.1.0:1.1','1.1.0:1.10') {
+        # VISE 1.1.0 and 1.2.0 ship "abi": "1.1" in vise-bundle.json. Their SDKs report 1.10 and 1.11.
+        foreach ($pair in '0.4.0:1.1','0.5.0:1.5','1.1.0:1.1','1.1.0:1.10','1.2.0:1.1','1.2.0:1.11') {
             $version,$abi = $pair.Split(':')
             $state = [pscustomobject]@{ Complete=$true; Version=$version; Abi=[version]$abi }
             $warnings.Clear()
@@ -223,7 +223,7 @@ try {
         if ((Select-ViseMode $state -SkipVise) -ne 'keep' -or !($warnings -like '*ABI 1.0*')) {
             throw 'Recognizing VISE 1.1.0 must not hide an incompatible ABI'
         }
-        Write-Output 'PASS VISE installer warnings: 0.4.0, 0.5.0, 1.1.0, unknown patch and incompatible ABI'
+        Write-Output 'PASS VISE installer warnings: 0.4.0, 0.5.0, 1.1.0, 1.2.0, unknown patch and incompatible ABI'
         $answers.Enqueue('x')
         $answers.Enqueue('0')
         if ((Invoke-Install $bin) -eq 0 -or (Test-Path "$bin\plugins\$DATA_NAME.asi")) { throw 'Cancel wrote files' }

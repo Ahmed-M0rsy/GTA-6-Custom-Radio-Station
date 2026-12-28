@@ -55,5 +55,13 @@ int wmain(int argc, wchar_t** argv)
         return 1;
     }
     std::puts("PASS: radio plugin accepts the VISE 1.1.0 host table (ABI 1.10)");
+
+    // VISE 1.2.0 provides ABI 1.11 (one more, optional drawing function).
+    host.abi_minor = 11;
+    if (init(&host, nullptr) != VISE_ERR_INVALID_ARG) {
+        std::fprintf(stderr, "VISE 1.2.0 host ABI 1.11: expected info validation\n");
+        return 1;
+    }
+    std::puts("PASS: radio plugin accepts the VISE 1.2.0 host table (ABI 1.11)");
     return 0;
 }

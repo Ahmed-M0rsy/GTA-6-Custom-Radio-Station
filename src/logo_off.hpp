@@ -25,6 +25,9 @@ namespace fm {
 struct CoverImage;
 using LogFn = void (*)(const char* fmt, ...);
 
+// A decoded picture (straight-alpha RGBA, w x h, rows top to bottom) as a square JPEG of px x px. Empty if it can't.
+std::string picture_square_jpeg(const std::vector<uint8_t>& rgba, int w, int h, int px);
+
 // The low 64 bits of MurmurHash3 x64-128 (seed 0) of a name in lower case with '\' as '/': how the game keys
 // its UI textures, and how VISE keys its pictures.
 constexpr uint64_t ui_texture_key(std::string_view name)

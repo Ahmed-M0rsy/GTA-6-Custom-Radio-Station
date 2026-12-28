@@ -2277,6 +2277,34 @@ std::wstring ini_of(const std::wstring& dir)
     return GetFileAttributesW(g.c_str()) != INVALID_FILE_ATTRIBUTES ? g : dir + L"\\station.ini";
 }
 
+// A folder station without a logo.png: the cover art of its first song that has one (the picture in the song's tags,
+// or cover.jpg / folder.png beside it), saved once as logo-from-songs.jpg in its folder (#171). Delete that file, or
+// put a logo.png there, to change it. Empty when none of its first songs has a picture.
+std::wstring logo_from_songs(const std::wstring& dir, const std::vector<std::wstring>& files, const std::string& name)
+{
+    const std::wstring out = dir + L"\\logo-from-songs.jpg";
+    if (GetFileAttributesW(out.c_str()) != INVALID_FILE_ATTRIBUTES) return out;
+    if (files.empty()) return {};
+    const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    std::string jpeg;
+    constexpr int kSide = 256;
+    for (size_t i = 0; i < files.size() && i < 8 && jpeg.empty(); ++i) {
+        std::vector<uint8_t> rgba;
+        if (fm::cover_square(files[i], kSide, false, rgba) && rgba.size() == size_t(kSide) * kSide * 4)
+            jpeg = fm::picture_square_jpeg(rgba, kSide, kSide, kSide);
+    }
+    if (SUCCEEDED(com)) CoUninitialize();
+    if (jpeg.empty()) return {};
+    bool ok = false;
+    if (FILE* f = _wfopen(out.c_str(), L"wb")) {
+        ok = fwrite(jpeg.data(), 1, jpeg.size(), f) == jpeg.size();
+        ok = fclose(f) == 0 && ok;
+    }
+    if (!ok) { DeleteFileW(out.c_str()); return {}; }
+    logf("stations: \"%s\" has no logo.png; its logo is its first song's cover (logo-from-songs.jpg)", name.c_str());
+    return out;
+}
+
 // The stations of your own (switch on): one per folder in <dir>\stations, and one per source turned on for Custom
 // (`autos`: Spotify, Apple Music, TIDAL, each YouTube or stream link). A source's station keeps its folder (made the
 // first time, station.ini auto = 1 and its source), found again by its source; such a folder stays hidden while its
@@ -2539,6 +2567,7 @@ void find_extra_stations(const std::wstring& dir, const std::vector<AutoSource>&
         if (!s.members.empty()) {
             for (auto& m : s.members) if (!m.streaming) scan_music(m.dir, m.files);
         } else if (!s.streaming) scan_music(s.dir, s.files);
+        if (s.logo.empty() && s.members.empty() && !s.streaming) s.logo = logo_from_songs(s.dir, s.files, s.name);
     }
     g_extras = std::move(found);
 }
