@@ -254,7 +254,7 @@ TextPicture* system_text(const std::string& t, int px)
         return out;
     }();
     if (HDC dc = CreateCompatibleDC(nullptr)) {
-        const wchar_t* face = i18n::has_cjk_chars(t) ? L"Microsoft YaHei UI" : L"Segoe UI";
+        const wchar_t* face = i18n::has_cjk_chars(t) ? i18n::cjk_face() : L"Segoe UI";
         HFONT f = CreateFontW(-px, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
                               CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH, face);
         HGDIOBJ old_font = f ? SelectObject(dc, f) : nullptr;
@@ -675,7 +675,7 @@ void run()
                 last_cjk_hud = cjk_hud;
                 if (pfont) DeleteObject(pfont);
                 const wchar_t* body_face = (cjk_hud && (!hud_assets().face(1) || hud_assets().bundled[0]))
-                                               ? L"Microsoft YaHei UI"
+                                               ? i18n::cjk_face()
                                                : (hud_assets().face(1)?hud_assets().face(1):L"Segoe UI Semibold");
                 pfont = CreateFontW(-cpx, 0, 0, 0, FW_SEMIBOLD, 0, 0, 0, DEFAULT_CHARSET, OUT_TT_PRECIS, CLIP_DEFAULT_PRECIS,
                                     ANTIALIASED_QUALITY, DEFAULT_PITCH, body_face);
@@ -683,7 +683,7 @@ void run()
                 // separate so changing the captions never changes its metrics.
                 const auto face=hud_assets().face(2);
                 const wchar_t* head_face = (cjk_hud && (!face || hud_assets().bundled[1]))
-                                               ? L"Microsoft YaHei UI"
+                                               ? i18n::cjk_face()
                                                : (face?face:L"Bahnschrift Condensed");
                 auto condensed=[&](HFONT& handle,float scale){
                     if(handle)DeleteObject(handle);
@@ -792,7 +792,7 @@ void run()
             const std::string& t = s.lyric_text;
             const int lpx = std::max(12, (int)std::lround(rc.bottom * s.lyric_size));
             const bool cjk = std::any_of(t.begin(), t.end(), [](unsigned char c) { return c >= 0x80; });
-            std::wstring face = cjk ? std::wstring(L"Microsoft YaHei UI") : std::wstring(L"Segoe UI");
+            std::wstring face = cjk ? std::wstring(i18n::cjk_face()) : std::wstring(L"Segoe UI");
             if (!s.lyric_font.empty()) face = hud_text(s.lyric_font);
             if (lpx != lyfont_px || !lyfont || face != lyfont_face || s.lyric_weight != lyfont_weight ||
                 s.lyric_italic != lyfont_italic) {

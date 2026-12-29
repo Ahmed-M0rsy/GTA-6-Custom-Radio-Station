@@ -3,6 +3,7 @@
 #include "menu_theme.hpp"
 #include "menu_stock_assets.hpp"
 #include "menu_prompts.hpp"
+#include "i18n.hpp"
 #include <windows.h>
 #include <array>
 #include <memory>
@@ -208,7 +209,7 @@ struct StockFonts {
             if (!slot)
                 slot=CreateFontW(-std::max(12,int(base_height*font_scales[role]+.5f)),0,0,0,role>=2?FW_BOLD:FW_SEMIBOLD,
                                  FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,
-                                 ANTIALIASED_QUALITY,DEFAULT_PITCH,L"Microsoft YaHei UI");
+                                 ANTIALIASED_QUALITY,DEFAULT_PITCH,i18n::cjk_face());
             if (slot) return slot;
         }
         return fonts[role];

@@ -282,6 +282,7 @@ static std::string named_choice(const Field &f, const std::string &s) {
         if (low == "auto") return i18n::tr("choice.language.auto", "Automatic");
         if (low == "en") return "English";
         if (low == "zh-cn") return i18n::tr("choice.language.zh-cn", "简体中文");
+        if (low == "zh-tw") return i18n::tr("choice.language.zh-tw", "繁體中文");
         return s;
     }
     if (const auto t = i18n::tr_opt("choice." + f.key + "." + low); !t.empty()) return t;

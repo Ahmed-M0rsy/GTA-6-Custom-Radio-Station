@@ -306,7 +306,7 @@ const char kDefaultIni[] =
     "mode=wheel\n"
     "; wheel mode: name shown on the radio wheel\n"
     "station_name=Custom\n"
-    "; Interface language: auto (follow Windows), en (English), zh-CN (Simplified Chinese),\n"
+    "; Interface language: auto (follow Windows), en (English), zh-CN (Simplified Chinese), zh-TW (Traditional Chinese),\n"
     "; or any pack code placed in lang\\<code>.ini. Restart the game after changing.\n"
     "language=auto\n"
     "; 1 = Custom is a station of the game itself (car, speakers, outside: real direction, distance,\n"

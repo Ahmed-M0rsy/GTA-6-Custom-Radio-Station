@@ -24,8 +24,8 @@ std::string slug(std::string_view s);
 bool valid_code(std::string_view code);
 
 // Resolve "auto" (via Windows UI language, or windows_tag_override in tests) or an explicit
-// locale code against lang_dir/*.ini. Traditional Chinese falls back to zh-CN when zh-TW.ini
-// is absent; unknown languages fall back to "en".
+// locale code against lang_dir/*.ini. Traditional Chinese (zh-TW/HK/MO, zh-Hant) uses zh-TW.ini,
+// or zh-CN when it is absent; unknown languages fall back to "en".
 std::string resolve_locale(std::string_view configured, const std::wstring& lang_dir,
                            const std::wstring& windows_tag_override = L"");
 
@@ -40,6 +40,9 @@ bool load_text(std::string_view locale_code, std::string_view ini_content);
 
 std::string locale();
 bool is_cjk();
+// The Windows font for Chinese, Japanese and Korean text: Microsoft JhengHei UI for Traditional Chinese
+// (zh-TW, zh-HK, zh-MO, zh-Hant), Microsoft YaHei UI otherwise.
+const wchar_t* cjk_face();
 bool has_cjk_chars(std::string_view s);
 
 // Available languages for UI display: "auto", "en", plus discovered lang/*.ini packs.

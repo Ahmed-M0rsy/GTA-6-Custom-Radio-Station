@@ -239,7 +239,7 @@ private:
         HFONT ui_font=nullptr;
         if(i18n::is_cjk())
             ui_font=CreateFontW(-14,0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,
-                                CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH,L"Microsoft YaHei UI");
+                                CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH,i18n::cjk_face());
         auto add=[&](int id,const wchar_t* type,const wchar_t* text,DWORD style,int x,int y,int w,int h){
             HWND wnd=CreateWindowExW(0,type,text,WS_CHILD|style,x,y,w,h,panel,HMENU(INT_PTR(id)),wc.hInstance,nullptr);
             SendMessageW(wnd,WM_SETFONT,WPARAM(ui_font?ui_font:GetStockObject(DEFAULT_GUI_FONT)),TRUE);

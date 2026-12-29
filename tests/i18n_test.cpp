@@ -107,6 +107,16 @@ int main(int argc, char** argv)
         f << "@code=zh-TW\n@name=繁體中文\ntab.playback=播放\nstation.default_name=自訂電台\n";
     }
     CHECK(i18n::resolve_locale("auto", tmp.wstring(), L"zh-Hant-TW") == "zh-TW");
+    CHECK(i18n::resolve_locale("auto", tmp.wstring(), L"zh-TW") == "zh-TW");
+    CHECK(i18n::resolve_locale("auto", tmp.wstring(), L"zh-Hant-HK") == "zh-TW");
+    CHECK(i18n::resolve_locale("auto", tmp.wstring(), L"zh-HK") == "zh-TW");
+    CHECK(i18n::resolve_locale("auto", tmp.wstring(), L"zh-Hans-CN") == "zh-CN");
+    CHECK(i18n::resolve_locale("auto", tmp.wstring(), L"zh-SG") == "zh-CN");
+    // Traditional Chinese is drawn with Microsoft JhengHei, Simplified with Microsoft YaHei.
+    CHECK(i18n::init("zh-TW", tmp.wstring()));
+    CHECK(std::wstring(i18n::cjk_face()) == L"Microsoft JhengHei UI");
+    CHECK(i18n::init("zh-CN", tmp.wstring()));
+    CHECK(std::wstring(i18n::cjk_face()) == L"Microsoft YaHei UI");
     const auto list = i18n::available_locales(tmp.wstring());
     CHECK(list.size() == 4); // auto, en, zh-CN, zh-TW
 
@@ -123,6 +133,15 @@ int main(int argc, char** argv)
         CHECK(menu::valid(*menu::field("language"), "en"));
         CHECK(menu::valid(*menu::field("language"), "zh-CN"));
         CHECK(!menu::valid(*menu::field("language"), "../bad"));
+        // The packaged Traditional Chinese pack (#176).
+        CHECK(i18n::init("zh-TW", lang_dir.wstring()));
+        CHECK(i18n::locale() == "zh-TW");
+        CHECK(i18n::is_cjk());
+        CHECK(i18n::default_station_name() == "自訂電台");
+        CHECK(i18n::tr("sidebar.radio_settings", "") == "自訂電台設定");
+        CHECK(i18n::tr("hud.now_playing", "") == "正在播放");
+        CHECK(std::wstring(i18n::cjk_face()) == L"Microsoft JhengHei UI");
+        CHECK(menu::valid(*menu::field("language"), "zh-TW"));
     }
 
     // Missing pack gracefully falls back to English.

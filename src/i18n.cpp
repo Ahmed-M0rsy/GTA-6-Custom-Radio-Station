@@ -4,6 +4,7 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -325,6 +326,15 @@ bool is_cjk()
 {
     std::lock_guard<std::mutex> lk(g_mu);
     return g_state.cjk;
+}
+
+const wchar_t* cjk_face()
+{
+    std::string low = locale();
+    for (char& c : low) c = (char)std::tolower((unsigned char)c);
+    const bool hant = low.starts_with("zh-tw") || low.starts_with("zh-hk") || low.starts_with("zh-mo") ||
+                      low.starts_with("zh-hant");
+    return hant ? L"Microsoft JhengHei UI" : L"Microsoft YaHei UI";
 }
 
 bool has_cjk_chars(std::string_view s)
