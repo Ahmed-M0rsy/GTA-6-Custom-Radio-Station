@@ -1312,6 +1312,7 @@ fn after_providers(settings: u32, provider: Option<u32>) -> u32 {
 unsafe extern "C" {
     fn cr_vise_route(entry: *const u8) -> usize;
     fn cr_vise_owns(at: usize) -> bool;
+    fn cr_native_relay(at: usize) -> bool;
 }
 /// VISE 1.2 and newer detour the Settings screen's tabs, rows and update for their native Settings Pages. A function
 /// whose entry is VISE's jump is chained: the radio's detour goes in front, and both pass the call on untouched
@@ -1320,6 +1321,18 @@ fn vise_owned(at: usize) -> bool {
     #[cfg(not(test))]
     // SAFETY: the verifier reads code bytes under a fault guard.
     unsafe { cr_vise_owns(at) }
+    #[cfg(test)]
+    {
+        let _ = at;
+        false
+    }
+}
+/// LarpMoreBetter relays some game functions through a pointer of its own (see cr_native_relay): the radio hooks in
+/// front of the relay, as in front of VISE's jump (#179 on LarpMoreBetter, where VISE 1.2.1 joins the relay later).
+fn native_relay(at: usize) -> bool {
+    #[cfg(not(test))]
+    // SAFETY: the verifier reads code bytes and the relay's slot under a fault guard.
+    unsafe { cr_native_relay(at) }
     #[cfg(test)]
     {
         let _ = at;
@@ -1478,10 +1491,12 @@ pub fn install(base: usize, have_dictionary: bool, use_api: bool) {
     // (#179: one start in two fell back to the pause-only panel on VISE 1.2.1).
     let mut via_vise = None;
     let mut chained: Vec<&str> = Vec::new();
+    let mut relayed: Vec<&str> = Vec::new();
     let mut attempt = 0u32;
     'check: loop {
         via_vise = None;
         chained.clear();
+        relayed.clear();
         for &(name, rva, expected, _, _) in screen_detours {
             // SAFETY: the executable is mapped at `base`; reading its code bytes.
             let actual =
@@ -1493,6 +1508,10 @@ pub fn install(base: usize, have_dictionary: bool, use_api: bool) {
                 }
                 if rva != crate::native_screen::RVA_UI_COMMAND && vise_owned(base + rva) {
                     chained.push(name);
+                    continue;
+                }
+                if rva != crate::native_screen::RVA_UI_COMMAND && native_relay(base + rva) {
+                    relayed.push(name);
                     continue;
                 }
                 if retry_settings_check(attempt, !chained.is_empty()) {
@@ -1518,6 +1537,11 @@ pub fn install(base: usize, have_dictionary: bool, use_api: bool) {
     for name in chained {
         crate::log(&format!(
             "pause entries: {name} is hooked by VISE (its Settings Pages); hooking in front of it"
+        ));
+    }
+    for name in relayed {
+        crate::log(&format!(
+            "pause entries: {name} goes through the runner's native relay (LarpMoreBetter); hooking in front of it"
         ));
     }
     // SAFETY: the slot lies inside the mapped executable.

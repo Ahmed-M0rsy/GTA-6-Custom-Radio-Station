@@ -157,6 +157,31 @@ extern "C" bool cr_vise_owns(uintptr_t at) noexcept {
         return false;
     }
 }
+// LarpMoreBetter's native relays: the game function's entry is a jump to a stub `jmp [slot]` padded with int3s, and
+// the slot holds where the call really goes (LMB's own code; VISE 1.2.1 puts its Settings Pages detours in that slot
+// once the game is ready, not at the entry). The radio hooks in front of the relay like in front of VISE's jump: its
+// detours pass the call on untouched unless its own page is the one opening.
+extern "C" bool cr_native_relay(uintptr_t at) noexcept {
+    __try{
+        const auto* e=reinterpret_cast<const uint8_t*>(at);
+        if(e[0]!=0xE9)return false;
+        const uintptr_t stub=at+5+uintptr_t(intptr_t(*reinterpret_cast<const int32_t*>(e+1)));
+        if(stub+16>at && stub<at+5)return false;
+        const auto* s=reinterpret_cast<const uint8_t*>(stub);
+        if(s[0]!=0xFF || s[1]!=0x25)return false;
+        for(int i=6;i<16;++i) if(s[i]!=0xCC)return false;
+        const uintptr_t slot=stub+6+uintptr_t(intptr_t(*reinterpret_cast<const int32_t*>(s+2)));
+        if(slot%8)return false;
+        const uintptr_t to=*reinterpret_cast<const uintptr_t*>(slot);
+        if(!to || to>0x00007FFFFFFFFFFFull || to==at || to==stub)return false;
+        MEMORY_BASIC_INFORMATION mi{};
+        if(!VirtualQuery(reinterpret_cast<const void*>(to),&mi,sizeof mi) || mi.State!=MEM_COMMIT)return false;
+        const DWORD exec=PAGE_EXECUTE|PAGE_EXECUTE_READ|PAGE_EXECUTE_READWRITE|PAGE_EXECUTE_WRITECOPY;
+        return (mi.Protect&exec)!=0;
+    }__except(EXCEPTION_EXECUTE_HANDLER){
+        return false;
+    }
+}
 // Only the prevalidated native Settings callbacks are registered.
 // Defer activation until all of them and the sidebar are ready.
 extern "C" uintptr_t cr_prepare(uintptr_t target,uintptr_t hook,const uint8_t* entry,size_t entry_len){
