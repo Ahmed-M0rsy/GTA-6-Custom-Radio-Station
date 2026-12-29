@@ -8,6 +8,8 @@
 #include <array>
 #include <atomic>
 #include <cstdint>
+#include <deque>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -50,6 +52,9 @@ struct NowPlaying {
     std::wstring file;    // the file the sound comes from (empty for streams and streaming apps)
     std::shared_ptr<const std::vector<uint8_t>> art;   // encoded cover picture from the streaming app, if any
 };
+
+// Decodes a song (a file, or a downloaded YouTube / server song) from its start until the sink says enough.
+bool song_samples(const std::wstring& song, bool file, const std::function<bool(const int16_t*, size_t, unsigned, unsigned)>& sink);
 
 class RadioEngine {
 public:
@@ -124,6 +129,16 @@ public:
         std::lock_guard<std::mutex> lk(resume_mu_);
         resume_station_ = station; resume_song_ = std::move(song); resume_pos_ = pos_s;
     }
+    // A source's songs, and one of them picked by you. A song is named by its file or its YouTube / server id.
+    SongList songs(int station) const;
+    // Plays this song of the source. It starts at once on the source playing now; for another one, call this first
+    // and then switch to it. The rest of the round goes on after it. False: no such source.
+    bool play_song(int station, std::wstring song);
+    // Songs to play when the one playing ends, before the rest of the round (each once; "previous" doesn't touch them).
+    struct QueuedSong { unsigned id = 0; int station = -1; std::wstring song; std::string label; };
+    bool queue_song(int station, std::wstring song, std::string label);   // false: no such source, or the queue is full
+    void unqueue_song(unsigned id);
+    std::vector<QueuedSong> queued(int station) const;
     // The song playing now (its file, or its YouTube / server id) and where in it. False for streams and apps.
     bool now_song(int& station, std::wstring& song, double& pos_s) const {
         std::lock_guard<std::mutex> lk(resume_mu_);
@@ -180,10 +195,11 @@ private:
     std::mutex add_mu_;
     int count() const { return nst_.load(std::memory_order_acquire); }
     std::vector<std::wstring> files_;        // worker thread only (after start)
-    std::mutex files_mu_;
+    mutable std::mutex files_mu_;
     std::vector<std::wstring> new_files_;    // from set_files, picked up by the worker
+    std::shared_ptr<const std::vector<std::wstring>> files_view_;   // the same list, for songs()
     std::atomic<bool> files_new_{false};
-    std::mutex yt_mu_;
+    mutable std::mutex yt_mu_;
     using Playlist = std::shared_ptr<const std::vector<YtTrack>>;
     std::vector<Playlist> yt_;   // immutable per-station snapshots; null = loading, empty = failed
     std::atomic<bool> shuffle_{true};
@@ -225,6 +241,11 @@ private:
     int resume_station_ = -1;
     std::wstring resume_song_;
     double resume_pos_ = 0;
+    // Also under resume_mu_. gen: the station_gen_ the pick belongs to; an earlier turn of the worker leaves it alone,
+    // and a later press of yours makes it stale.
+    struct { int station = -1, gen = 0; std::wstring song; } pick_;
+    std::deque<QueuedSong> queue_;
+    unsigned queue_id_ = 0;
     int cur_station_ = -1;
     std::wstring cur_song_;
     bool is_stream(int i) const { return i >= 0 && i < count() && !stations_[i].url.empty() && !stations_[i].youtube; }

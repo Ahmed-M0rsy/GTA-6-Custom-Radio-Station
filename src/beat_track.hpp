@@ -25,6 +25,7 @@ struct Beat {
     bool ok = false;
     float bpm = 0.f;       // beats per minute
     float next = 0.f;      // seconds until the next beat
+    float clear = 0.f;     // how much of what hits falls on the beat: noise under 0.1, drums far above
     int bar = 1;           // which beat of the bar the last one was, 1-4 (the first of a bar is a guess)
 };
 
@@ -87,6 +88,7 @@ public:
         const double next = o.anchor + (n + 1.0) * o.period - frame;
         b.ok = true;
         b.bpm = float(60.0 * kRate / o.period);
+        b.clear = o.clear;
         b.next = float(std::clamp(next, 0.0, o.period) / kRate);
         const long long k = (long long)n + o.bar;
         b.bar = int(((k % 4) + 4) % 4) + 1;
@@ -104,6 +106,7 @@ private:
         bool ok = false;
         double anchor = 0.0;       // a beat, in frames
         double period = 0.0;       // frames between beats
+        float clear = 0.f;
         double good_until = 0.0;   // no beat after this unless it is found again
         int bar = 0;               // the anchor's place in the bar, 0-3
     };
@@ -270,6 +273,7 @@ private:
         out_.ok = true;
         out_.anchor = start_ + (beat_ / kHopSeconds + 0.5) * kHop;
         out_.period = period * kRate;
+        out_.clear = float(score(cur_) / T.liking[cur_]);
         out_.good_until = double(frame_) + 15.0 * kRate;
         out_.bar = int(((count_ - first_) % 4 + 4) % 4);
     }

@@ -758,20 +758,43 @@ struct Leveler {
 
 } // namespace
 
-bool level_measure_song(const std::string& key, double* lufs, double* peak, const std::atomic<bool>& stop)
+// A song to read in the background (not to play): a file, or a YouTube / server song when it is downloaded.
+static std::unique_ptr<Source> open_quietly(const std::wstring& song, bool file)
 {
     std::unique_ptr<Source> s;
-    if (key.rfind("f:", 0) == 0) {
-        s = open_file(widen(key.substr(2)));
-    } else if (key.rfind("yt:", 0) == 0) {
+    if (file) {
+        s = open_file(song);
+    } else {
         std::wstring path;
-        const std::string id = key.substr(3);
-        if (!yt_cached(id, path)) return false;
+        const std::string id = narrow(song);
+        if (!yt_cached(id, path)) return nullptr;
         auto y = std::make_unique<YtSource>(id, narrow(path), false, 0.0, true);   // lowest priority
-        if (!y->ok) return false;
+        if (!y->ok) return nullptr;
         s = std::move(y);
     }
-    if (!s || !s->rate || !s->channels) return false;
+    if (!s || !s->rate || !s->channels) return nullptr;
+    return s;
+}
+
+bool song_samples(const std::wstring& song, bool file, const std::function<bool(const int16_t*, size_t, unsigned, unsigned)>& sink)
+{
+    const auto s = open_quietly(song, file);
+    if (!s) return false;
+    std::vector<int16_t> buf(4096 * 2);
+    size_t all = 0;
+    while (const size_t n = s->read(buf.data(), 4096)) {
+        all += n;
+        if (!sink(buf.data(), n, s->channels, s->rate)) break;
+    }
+    return all > 0;
+}
+
+bool level_measure_song(const std::string& key, double* lufs, double* peak, const std::atomic<bool>& stop)
+{
+    const bool file = key.rfind("f:", 0) == 0;
+    if (!file && key.rfind("yt:", 0) != 0) return false;
+    const auto s = open_quietly(widen(key.substr(file ? 2 : 3)), file);
+    if (!s) return false;
     LoudnessMeter m;
     m.reset(s->rate, s->channels);
     std::vector<int16_t> buf(4096 * 2);
@@ -800,6 +823,10 @@ void RadioEngine::start(LogFn log, std::vector<Station> stations, std::vector<st
     for (auto& hidden : off_) hidden = false;
     nst_.store((int)stations_.size(), std::memory_order_release);
     files_ = std::move(local_files);
+    {
+        std::lock_guard<std::mutex> lk(files_mu_);
+        files_view_ = std::make_shared<const std::vector<std::wstring>>(files_);
+    }
     shuffle_ = shuffle;
     volume_ = std::clamp(volume, 0, 100);
     if (start_station < 0 || start_station >= count()) start_station = 0;
@@ -985,8 +1012,67 @@ int RadioEngine::track_list_state(int station)
 void RadioEngine::set_files(std::vector<std::wstring> files)
 {
     std::lock_guard<std::mutex> lk(files_mu_);
+    files_view_ = std::make_shared<const std::vector<std::wstring>>(files);
     new_files_ = std::move(files);
     files_new_ = true;
+}
+
+SongList RadioEngine::songs(int i) const
+{
+    SongList out;
+    if (i < 0 || i >= count() || stations_[i].media) return out;
+    const Station& s = stations_[i];
+    if (s.youtube) {
+        std::lock_guard<std::mutex> lk(yt_mu_);
+        out.tracks = yt_[i];
+    } else if (s.files) {
+        out.files = s.files;
+    } else if (s.url.empty()) {
+        std::lock_guard<std::mutex> lk(files_mu_);
+        out.files = files_view_;
+    }
+    return out;
+}
+
+bool RadioEngine::play_song(int i, std::wstring song)
+{
+    if (i < 0 || i >= count() || station_off(i) || song.empty() || is_stream(i) || is_spotify(i)) return false;
+    {
+        std::lock_guard<std::mutex> lk(resume_mu_);
+        pick_.station = i;
+        pick_.gen = station_gen_.load() + 1;
+        pick_.song = std::move(song);
+    }
+    if (i != station_.load()) return true;   // the switch that follows starts it
+    repeat_ = false;
+    track_cmd_ = 0;
+    station_gen_++;
+    return true;
+}
+
+bool RadioEngine::queue_song(int i, std::wstring song, std::string label)
+{
+    constexpr size_t kMost = 50;
+    if (i < 0 || i >= count() || station_off(i) || song.empty() || is_stream(i) || is_spotify(i)) return false;
+    if (stations_[i].youtube) yt_prefetch({narrow(song)});   // ready by the time it is its turn
+    std::lock_guard<std::mutex> lk(resume_mu_);
+    if (queue_.size() >= kMost) return false;
+    queue_.push_back({++queue_id_, i, std::move(song), std::move(label)});
+    return true;
+}
+
+void RadioEngine::unqueue_song(unsigned id)
+{
+    std::lock_guard<std::mutex> lk(resume_mu_);
+    std::erase_if(queue_, [&](const QueuedSong& q) { return q.id == id; });
+}
+
+std::vector<RadioEngine::QueuedSong> RadioEngine::queued(int i) const
+{
+    std::lock_guard<std::mutex> lk(resume_mu_);
+    std::vector<QueuedSong> out;
+    for (const auto& q : queue_) if (q.station == i) out.push_back(q);
+    return out;
 }
 
 void RadioEngine::seek_by(int ms)
@@ -1134,6 +1220,51 @@ void RadioEngine::worker()
         m.at = radio_s;
         m.song = current_song;
     };
+    // Puts the play order on this song. move: it comes out of its place, so the round goes on where it was after it.
+    auto bring = [&](int station, const std::wstring& song, bool move) {
+        size_t k = 0;
+        while (k < order.size() && song_key(station, k) != song) ++k;
+        if (k >= order.size()) return false;
+        if (!move) { order_pos = k; return true; }
+        const size_t which = order[k];
+        order.erase(order.begin() + (ptrdiff_t)k);
+        if (k < order_pos) --order_pos;
+        if (k < cur_pos) --cur_pos;
+        order_pos = std::min(order_pos, order.size());
+        order.insert(order.begin() + (ptrdiff_t)order_pos, which);
+        return true;
+    };
+    // The song you picked comes next, else the first one you queued (hold_queue: not now, something else is due).
+    auto take_wish = [&](int station, int gen, bool hold_queue) {
+        std::wstring song;
+        {
+            std::lock_guard<std::mutex> lk(resume_mu_);
+            if (pick_.gen && pick_.gen <= gen) {
+                if (pick_.gen == gen && pick_.station == station) {
+                    song = std::move(pick_.song);
+                    if (resume_station_ == station) { resume_station_ = -1; resume_song_.clear(); }   // from its start
+                }
+                pick_ = {};
+            }
+        }
+        if (!song.empty()) {
+            away_s = 0; clock_skip_s = 0; clock_walk = 0;
+            if (!bring(station, song, source_shuffle(station))) log_("custom-radio: the song you picked isn't in the list any more");
+            return;
+        }
+        while (!hold_queue) {
+            {
+                std::lock_guard<std::mutex> lk(resume_mu_);
+                const auto it = std::find_if(queue_.begin(), queue_.end(), [&](const QueuedSong& q) { return q.station == station; });
+                if (it == queue_.end()) return;
+                song = std::move(it->song);
+                queue_.erase(it);
+            }
+            if (bring(station, song, true)) { log_("custom-radio: next is a song you queued"); return; }
+            log_("custom-radio: a song you queued isn't in the list any more");
+        }
+    };
+    bool again = false;   // repeat: the same song is due, before any you queued
     int fail_streak = 0;
     int no_songs_gen = -1;      // the switch to Local Music the "No songs yet" title was shown for
     int yt_fails = 0;   // YouTube songs in a row that gave no sound
@@ -1549,10 +1680,13 @@ void RadioEngine::worker()
                     src_gen = -1;
                     continue;
                 }
-                if (track_cmd_.exchange(0) == 2 && st == src_station) {
+                const bool prev = track_cmd_.exchange(0) == 2 && st == src_station;
+                if (prev) {
                     const bool restart = cur_rate_ && played > (uint64_t)cur_rate_ * 3;
                     order_pos = restart ? cur_pos : (cur_pos > 0 ? cur_pos - 1 : 0);
                 }
+                take_wish(st, gen, prev || clock_skip_s > 0 || (again && !user_change));
+                again = false;
                 // Radio clock: songs that "played" while you were away, passed over by their listed length.
                 while (clock_skip_s > 0 && clock_walk < kClockWalk && !order.empty()) {
                     if (order_pos >= order.size()) reshuffle();
@@ -1567,7 +1701,8 @@ void RadioEngine::worker()
                     if (order.empty()) break;
                     cur_pos = order_pos;
                     const auto& t = (*tracks)[order[order_pos]];
-                    const auto next_id = order_pos + 1 < order.size() ? (*tracks)[order[order_pos + 1]].id : std::string();
+                    auto next_id = order_pos + 1 < order.size() ? (*tracks)[order[order_pos + 1]].id : std::string();
+                    if (const auto wished = queued(st); !wished.empty()) next_id = narrow(wished.front().song);
                     ++order_pos;
                     {
                         // Downloaded or downloading: get the next one ready. Not yet: it streams now, so
@@ -1597,10 +1732,13 @@ void RadioEngine::worker()
                 }
             } else if (s.url.empty()) {
                 // "Previous": restart the current file if it has played > 3 s, else step back one.
-                if (track_cmd_.exchange(0) == 2 && st == src_station) {
+                const bool prev = track_cmd_.exchange(0) == 2 && st == src_station;
+                if (prev) {
                     const bool restart = cur_rate_ && played > (uint64_t)cur_rate_ * 3;
                     order_pos = restart ? cur_pos : (cur_pos > 0 ? cur_pos - 1 : 0);
                 }
+                take_wish(st, gen, prev || clock_skip_s > 0 || (again && !user_change));
+                again = false;
                 // Local music: next file in the play order; skip unreadable files.
                 for (size_t tries = 0; tries < files_.size() && !src; ++tries) {
                     if (order_pos >= order.size()) reshuffle();
@@ -1868,6 +2006,7 @@ void RadioEngine::worker()
                 const int count = repeat_count_.load();
                 if (count == 0 || repeat_left_.load() > 0) {
                     order_pos = cur_pos;   // repeat: the same song again
+                    again = true;
                     if (count > 0) --repeat_left_;
                     log_("custom-radio: repeat: the same song again%s",
                          count > 0 ? (" (" + std::to_string(repeat_left_.load()) + " more)").c_str() : "");

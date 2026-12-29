@@ -17,7 +17,8 @@ PLAY = """Still to check in the game (about 10 minutes):
   5. The wheel: logos, names, fonts and sizes look right.
   6. Custom Radio Settings opens from the pause menu and keeps a change.
   7. Load a save, then load a second one. Take a phone call with the radio on.
-  8. Afterwards: python tools/check_log.py <plugins>/gta6-custom-radio/radio.log --last"""
+  8. The phone page: play a song from the list, let another one play next, add a link and remove it. Genres and tempos show up.
+  9. Afterwards: python tools/check_log.py <plugins>/gta6-custom-radio/radio.log --last"""
 
 
 def cmake():
@@ -102,6 +103,7 @@ def main():
                       ("audio files", t / "gta6cr_tests.exe", "tests/data"),
                       ("music servers", t / "gta6cr_subsonic_tests.exe", out / "subsonic"),
                       ("phone remote", t / "gta6cr_phone_tests.exe", out / "phone"),
+                      ("genres and tempos", t / "gta6cr_song_info_tests.exe", out / "songs"),
                       ("settings file", t / "gta6cr_menu_tests.exe", "package/plugins/gta6-custom-radio/radio.ini"),
                       ("switch drawing", t / "gta6cr_switch_raster.exe"),
                       ("settings saving", t / "gta6cr_menu_persistence.exe"),

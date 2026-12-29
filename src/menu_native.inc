@@ -58,6 +58,7 @@ constexpr Placement settings_order[]={
     {"key_toggle",controls_tab,keyboard_section,"Toggle Custom Radio"},
 
     {"phone_remote",controls_tab,"Phone","Phone remote"},
+    {"song_genres",controls_tab,"Phone","Look up genres"},
 
     {"music_boost",advanced_tab,"Audio","Music boost"},
     {"level_mode",advanced_tab,"Audio","Loudness mode"},
