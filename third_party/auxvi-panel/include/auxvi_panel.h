@@ -30,7 +30,7 @@ typedef struct auxvi_host {
     bool (*release)(void* ctx, uint64_t key);
 } auxvi_host;
 
-enum { AUXVI_LOCAL = 1, AUXVI_YOUTUBE = 2, AUXVI_PLEX = 3, AUXVI_SUBSONIC = 4 };
+enum { AUXVI_LOCAL = 1, AUXVI_YOUTUBE = 2, AUXVI_PLEX = 3, AUXVI_SUBSONIC = 4, AUXVI_JELLYFIN = 5 };
 
 typedef struct auxvi_source {
     const char* id;

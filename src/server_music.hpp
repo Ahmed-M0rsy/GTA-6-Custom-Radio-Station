@@ -1,4 +1,4 @@
-// server_music.hpp  --  what the music servers (Plex, Subsonic) have in common (no game code here).
+// server_music.hpp  --  what the music servers (Plex, Subsonic, Jellyfin) have in common (no game code here).
 //
 // Songs on a server are downloaded as they come up (the playing one and the next) into a cache folder of
 // that server and play like local files: same decoders, same loudness evening-out, same sound through the
@@ -29,11 +29,12 @@ struct Get {
     std::string url;
     const wchar_t* agent = L"GTA6CustomRadio/1.0";
     std::wstring headers;                       // "Name: value\r\n" lines
+    std::string post;                           // not empty: POST this JSON instead of a GET
     bool lan_any_certificate = false;           // https to a home network address: don't check the certificate
     int receive_ms = 60000;                     // longest wait for the server to send something
     const std::atomic<bool>* quit = nullptr;    // gives up when set
 };
-// GET: the answer into *body, or (file set) into that file. Returns the HTTP status (0 = no answer, or it
+// GET (or POST): the answer into *body, or (file set) into that file. Returns the HTTP status (0 = no answer, or it
 // broke off). Never logs: addresses can hold credentials.
 unsigned long http_get(const Get& get, std::string* body, const std::wstring& file = {});
 

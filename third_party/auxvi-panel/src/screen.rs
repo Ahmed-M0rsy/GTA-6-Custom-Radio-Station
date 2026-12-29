@@ -997,7 +997,7 @@ mod tests {
         assert_eq!((scrolled(&shelves[..2], 1), scrolled(&shelves, 1), scrolled(&shelves, 3)), (0, 0, 2 * SHELF_STEP));
         let mut fonts = Fonts::load().expect("a font");
         let pages: Vec<_> = std::iter::once(None).chain(crate::browse::KINDS.map(Some)).collect();
-        let tab = tab_rect(&mut fonts, &pages, Some(Kind::Subsonic));
+        let tab = tab_rect(&mut fonts, &pages, Some(Kind::Jellyfin));
         assert!(tab[0] + tab[2] <= RIGHT as f32 - 160.0);
     }
 

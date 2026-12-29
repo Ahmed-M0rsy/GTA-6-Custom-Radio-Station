@@ -46,6 +46,8 @@ body:
         - Apple Music
         - TIDAL
         - Plex
+        - Subsonic
+        - Jellyfin
         - Doesn't matter / all of them
   - type: dropdown
     id: input

@@ -1,6 +1,7 @@
-// Tests the Subsonic client, and the parts it shares with Plex, against a small HTTP server in this process.
+// Tests the Subsonic client, and the parts it shares with Plex and Jellyfin, against a small HTTP server in this process.
 // Only 127.0.0.1 is used. The answers follow what Navidrome, Gonic and older Subsonic servers send.
 #include "../src/plex.hpp"
+#include "../src/jellyfin.hpp"
 #include "../src/subsonic.hpp"
 
 #include <winsock2.h>
@@ -544,6 +545,55 @@ void plex()
     fm::plex_stop();
     CHECK(!in_log("plextoken"));
 }
+void jellyfin()
+{
+    std::vector<std::string> wanted;
+    const auto def = fm::jellyfin_parse(fm::kDefaultJellyfin, &wanted);
+    CHECK(!def.on() && wanted == std::vector<std::string>{"*"} && def.cache_mb == 2048);
+    const auto set = fm::jellyfin_parse("server=127.0.0.1:8096/\nusername=me\npassword=\"a#;=b\"\nlibrary\nMix\n", &wanted);
+    CHECK(set.on() && set.server == "http://127.0.0.1:8096" && set.password == "a#;=b" && wanted == (std::vector<std::string>{"library", "Mix"}));
+    CHECK(fm::jellyfin_extension("mov,mp4,m4a,3gp,3g2,mj2", "aac") == ".m4a" && fm::jellyfin_extension("ogg", "opus").empty());
+    // With an API key: the token goes in the Authorization header, the user is found by name.
+    Server s([](const Request& r) -> Response {
+        if (r.raw.find("Token=\"jfkey\"") == std::string::npos) return {"", 401};
+        if (r.method == "/Users") return {R"([{"Name":"Alice","Id":"a1"},{"Name":"Bob","Id":"b2"}])"};
+        if (r.method == "/Items" && r["userId"] == "b2" && r["IncludeItemTypes"] == "Playlist")
+            return {R"({"Items":[{"Id":"p9","Name":"Mix","MediaType":"Audio"},{"Id":"v1","Name":"Films","MediaType":"Video"}]})"};
+        if (r.method == "/Playlists/p9/Items" && r["userId"] == "b2")
+            return {R"({"Items":[)"
+                    R"({"Id":"c11","Name":"One","Type":"Audio","Artists":["Band"],"RunTimeTicks":610000000,"MediaSources":[{"Container":"mp3"}]},)"
+                    R"({"Id":"c12","Name":"Two","Type":"Audio","MediaSources":[{"Container":"ogg","MediaStreams":[{"Type":"Audio","Codec":"opus"}]}]}]})"};
+        if (r.method == "/Audio/c11/stream" && r["static"] == "true") return {"eleven"};
+        if (r.method == "/Audio/c12/stream.mp3") return {"converted " + r["audioCodec"]};
+        return {"", 404};
+    });
+    Lists lists;
+    fm::JellyfinConfig c;
+    c.dir = root.wstring();
+    c.server = s.url() + "/";
+    c.api_key = "jfkey";
+    c.username = "bob";
+    fm::jellyfin_start(&log_line, c, {"*"}, lists.sink());
+    CHECK(until([&] { return lists.size() == 1; }));
+    CHECK(lists.got.at(0).name == "Mix" && lists.got[0].key == "p9" && lists.got[0].tracks.size() == 2);
+    CHECK(lists.got[0].tracks[0].artist == "Band" && lists.got[0].tracks[0].duration == 61);
+    CHECK(get("jellyfin-c11") == (root / "cache" / "jellyfin" / "c11.mp3").wstring() && slurp(get("jellyfin-c11")) == "eleven");
+    CHECK(slurp(get("jellyfin-c12")) == "converted mp3");
+    CHECK(get("jellyfin-zz").empty());
+    fm::jellyfin_stop();
+    CHECK(!in_log("jfkey"));
+    // A server that never answers: stopping doesn't wait for it.
+    {
+        fm::JellyfinConfig d = c;
+        d.server = "http://127.0.0.1:9";
+        Lists none;
+        fm::jellyfin_start(&log_line, d, {"*"}, none.sink());
+        Sleep(300);
+        const ULONGLONG t0 = GetTickCount64();
+        fm::jellyfin_stop();
+        CHECK(GetTickCount64() - t0 < 5000 && none.size() == 0);
+    }
+}
 } // namespace
 
 int wmain(int argc, wchar_t** argv)
@@ -560,7 +610,7 @@ int wmain(int argc, wchar_t** argv)
         {"library by album", library_by_album}, {"songs", songs}, {"bitrate limit", bitrate_limit},
         {"refused login", refused_login}, {"server down, then up", server_down_then_up},
         {"hanging server", hanging_server}, {"not a Subsonic server", not_subsonic},
-        {"remembered lists", remembered_lists}, {"Plex on the shared cache", plex}};
+        {"remembered lists", remembered_lists}, {"Plex on the shared cache", plex}, {"Jellyfin", jellyfin}};
     for (const auto& [name, test] : tests) {
         const int before = failures;
         test();

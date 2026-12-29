@@ -24,9 +24,10 @@ pub enum Kind {
     YouTube = 2,
     Plex = 3,
     Subsonic = 4,
+    Jellyfin = 5,
 }
 
-pub const KINDS: [Kind; 4] = [Kind::Local, Kind::YouTube, Kind::Plex, Kind::Subsonic];
+pub const KINDS: [Kind; 5] = [Kind::Local, Kind::YouTube, Kind::Plex, Kind::Subsonic, Kind::Jellyfin];
 
 impl Kind {
     pub fn of(number: i32) -> Option<Kind> {
@@ -39,6 +40,7 @@ impl Kind {
             Kind::YouTube => "YouTube",
             Kind::Plex => "Plex",
             Kind::Subsonic => "Subsonic",
+            Kind::Jellyfin => "Jellyfin",
         }
     }
 
@@ -54,6 +56,7 @@ impl Kind {
             (Kind::YouTube, 0) => "Your YouTube playlists",
             (Kind::Plex, 0) => "Your Plex playlists",
             (Kind::Subsonic, 0) => "Your Subsonic playlists",
+            (Kind::Jellyfin, 0) => "Your Jellyfin playlists",
             _ => "More playlists",
         }
     }

@@ -2,6 +2,7 @@
 #include "server_music.hpp"
 #include "plex.hpp"
 #include "subsonic.hpp"
+#include "jellyfin.hpp"
 
 #include <windows.h>
 #include <winhttp.h>
@@ -105,7 +106,7 @@ unsigned long http_get(const Get& get, std::string* body, const std::wstring& fi
     WinHttpSetTimeouts(ses, 5000, 8000, 15000, get.receive_ms);
     HINTERNET con = WinHttpConnect(ses, host.data(), uc.nPort, 0);
     const bool https = uc.nScheme == INTERNET_SCHEME_HTTPS;
-    HINTERNET req = con ? WinHttpOpenRequest(con, L"GET", target.c_str(), nullptr, nullptr, nullptr,
+    HINTERNET req = con ? WinHttpOpenRequest(con, get.post.empty() ? L"GET" : L"POST", target.c_str(), nullptr, nullptr, nullptr,
                                              https ? WINHTTP_FLAG_SECURE : 0)
                         : nullptr;
     unsigned long status = 0;
@@ -120,8 +121,12 @@ unsigned long http_get(const Get& get, std::string* body, const std::wstring& fi
                       SECURITY_FLAG_IGNORE_CERT_DATE_INVALID;
             WinHttpSetOption(req, WINHTTP_OPTION_SECURITY_FLAGS, &f, sizeof f);
         }
-        const std::wstring hdr = L"Accept: application/json\r\n" + get.headers;
-        if (call.wait(WinHttpSendRequest(req, hdr.c_str(), (DWORD)-1L, nullptr, 0, 0, context)) &&
+        std::wstring hdr = L"Accept: application/json\r\n" + get.headers;
+        if (!get.post.empty()) hdr += L"Content-Type: application/json\r\n";
+        // The JSON to POST stays in `get` until the request has ended.
+        void* payload = get.post.empty() ? nullptr : const_cast<char*>(get.post.data());
+        const DWORD send_len = (DWORD)get.post.size();
+        if (call.wait(WinHttpSendRequest(req, hdr.c_str(), (DWORD)-1L, payload, send_len, send_len, context)) &&
             call.wait(WinHttpReceiveResponse(req, nullptr))) {
             DWORD sz = sizeof status;
             WinHttpQueryHeaders(req, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, nullptr, &status, &sz, nullptr);
@@ -306,7 +311,7 @@ void SongCache::fetch_now(const std::string& id)
 
 SongCache* server_songs(const std::string& id)
 {
-    for (SongCache* c : {&plex_songs(), &subsonic_songs()})
+    for (SongCache* c : {&plex_songs(), &subsonic_songs(), &jellyfin_songs()})
         if (c->owns(id)) return c;
     return nullptr;
 }

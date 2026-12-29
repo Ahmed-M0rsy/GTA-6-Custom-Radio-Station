@@ -2,7 +2,8 @@ GTA6 CUSTOM RADIO
 =================
 
 Play your own station in GTA VI. Use local music, YouTube playlists, Plex,
-Subsonic servers (Navidrome, Gonic) or Spotify in a car or at a speaker.
+Jellyfin, Subsonic servers (Navidrome, Gonic) or Spotify in a car or at a
+speaker.
 
 Rename your station and change controls in the pause menu. Use your own logo.
 Turn on Ad breaks and Custom plays the game's own adverts and news between songs.
@@ -176,6 +177,24 @@ Choose what to put on the wheel, then restart the game:
 Custom downloads songs from your server as you play and fetches the next one
 ahead. Plex has a separate cache in cache\plex. Set its size in plex.txt with
 cache_mb (default 2048 MiB).
+
+Jellyfin
+~~~~~~~~
+
+Start the game once, then open jellyfin.txt in your radio folder. Fill in server=
+with the address and port you open in a browser, for example
+http://192.168.1.20:8096, and your Jellyfin username= and password=. Or, instead
+of the password, an api_key= made in Jellyfin's Dashboard > API Keys (then
+username= picks whose playlists play). Keep jellyfin.txt private.
+
+Choose what to put on the wheel the same way as Plex (*, library or playlist
+names), then restart the game. Songs are kept in cache\jellyfin (cache_mb,
+default 2048 MiB). Formats the mod can't play, such as Opus, are converted to MP3
+by the server.
+
+If it doesn't play, search radio.log for jellyfin:. If the server is off, the mod
+tries again every 30 seconds. After a wrong password it stops until you restart,
+so Jellyfin doesn't lock your account.
 
 Subsonic (Navidrome, Gonic and others)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -500,8 +519,8 @@ Frontier:
 Larp usually keeps its executable in bin. If vodka.exe is in the main folder, look
 for plugins right there.
 
-Back up music, removed-music, radio.ini, youtube.txt, plex.txt, subsonic.ini,
-logo.png and any custom theme files before moving installations.
+Back up music, removed-music, radio.ini, youtube.txt, plex.txt, jellyfin.txt,
+subsonic.ini, logo.png and any custom theme files before moving installations.
 
 Free up space or reset saved playback
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -646,7 +665,7 @@ executable.
 Report a problem with your runner, VISE and radio versions, the source, steps and
 symptoms. For cuts or crackling, include the track and approximate time. For
 missing or overlapping UI, include a screenshot and HUD size. Remove private
-details. Never post tokens, plex.txt or subsonic.ini.
+details. Never post tokens, plex.txt, jellyfin.txt or subsonic.ini.
 
 KNOWN LIMITATIONS
 -----------------

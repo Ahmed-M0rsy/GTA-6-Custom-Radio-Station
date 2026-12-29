@@ -208,7 +208,7 @@ std::vector<YtTrack> playlist_tracks(const Playlist& p)
 
 void lister(std::vector<std::string> wanted, std::function<void(int, std::string, std::vector<YtTrack>, std::string)> on_list)
 {
-    for (bool first = true; !reach_server(first); first = false)
+    for (bool first = true; !g_quit && !reach_server(first); first = false)
         for (int i = 0; i < 300 && !g_quit; ++i) Sleep(100);
     if (g_quit) return;
     L("plex: connected to %s", g_cfg.server.c_str());

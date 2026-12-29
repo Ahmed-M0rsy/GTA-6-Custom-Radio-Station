@@ -27,7 +27,7 @@ namespace fm {
 // One of Custom's sources. kind: AUXVI_LOCAL (your music folder: a cover for each folder in it) or a list of songs.
 struct PanelSource {
     int station = -1;            // its place in the engine (the mod may number its engines' sources as it likes)
-    int kind = 0;                // AUXVI_LOCAL, AUXVI_YOUTUBE, AUXVI_PLEX, AUXVI_SUBSONIC
+    int kind = 0;                // AUXVI_LOCAL, AUXVI_YOUTUBE, AUXVI_PLEX, AUXVI_SUBSONIC, AUXVI_JELLYFIN
     std::string id, name;
     std::shared_ptr<const std::vector<YtTrack>> tracks;   // null for AUXVI_LOCAL
     // AUXVI_LOCAL with files: a folder of songs of its own (one of your stations, Multiple stations), one cover. Without:
