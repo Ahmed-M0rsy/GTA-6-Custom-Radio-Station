@@ -537,7 +537,20 @@ void logo_off_tick(double dt, bool off)
             s.done = true;
             if (st == VISE_OK) wheel_set_extra_logo(s.index, s.asset);
             if (st == VISE_OK) LOG("logo: %s's logo comes from VISE's pictures", s.name.c_str());
-            else LOG("logo: VISE loaded %s's logo but didn't put it on its place (status %d)", s.name.c_str(), (int)st);
+            else if (st == VISE_ERR_OUT_OF_MEMORY) {
+                // VISE has 16 places for pictures on the game's icons, for every mod together (#180): the rest show
+                // the game's own icon. The picture it couldn't place is given back.
+                static bool said = false;
+                if (!said) {
+                    said = true;
+                    LOG("logo: VISE's 16 places for pictures on the wheel (shared by every mod) are all taken: from %s on, "
+                        "stations show the game's own icon. That's VISE's limit; fewer stations with a logo of their own "
+                        "keeps them all", s.name.c_str());
+                }
+                LOG("logo: no place left at VISE for %s's logo", s.name.c_str());
+                if (g_ui.picture_release) g_ui.picture_release(g_ui.ctx, s.p.key);
+                s.p.key = 0;
+            } else LOG("logo: VISE loaded %s's logo but didn't put it on its place (status %d)", s.name.c_str(), (int)st);
             continue;
         }
         if (!s.p.failed) break;   // not this moment: again next time

@@ -824,7 +824,9 @@ void take_voice(uint8_t* v, uint64_t dec, uint32_t flags)
     uint32_t song = 0;
     if (!hb || !rd(reinterpret_cast<void*>(uintptr_t(hb + 4)), &song, 4)) return;
     const int station = station_of_song(song);
-    if (station < 0 && song != kVaultSong) return;
+    // The Vault's song is Custom's only once Custom has fallen back to The Vault's track (a fallback step): before
+    // that, a voice of it is The Vault itself, which plays its own show (#181: The Vault played your music).
+    if (station < 0 && !(song == kVaultSong && g_step.load() >= 1)) return;
     uint64_t* obj = reinterpret_cast<uint64_t*>(uintptr_t(dec));
     if (*obj != u(g_base + kXApuDecVtRva)) { g_log("native radio: Custom's voice has an unexpected decoder; left alone"); return; }
     Voice& t = g_voices[g_voice_n.fetch_add(1) & 31];

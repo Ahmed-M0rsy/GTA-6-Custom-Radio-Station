@@ -3308,7 +3308,11 @@ void take_added_youtube()
         g_yt_tickets.erase(request);
         if (a.tracks.empty()) {
             g_yt_failed.insert(a.url);
-            note(fm::i18n::tr("note.youtube_failed", "That YouTube link didn't work (private, removed, or not a video / playlist)"));
+            // Without YouTube's tools (yt-dlp didn't download) no link can work: say that, not that the link is bad (#155).
+            if (!fm::yt_tools_ready())
+                note(fm::i18n::tr("note.youtube_tools_failed", "YouTube's tools couldn't be downloaded, so no link can play (see radio.log)"));
+            else
+                note(fm::i18n::tr("note.youtube_failed", "That YouTube link didn't work (private, removed, or not a video / playlist)"));
             continue;
         }
         g_yt_failed.erase(a.url);
@@ -5824,7 +5828,11 @@ void VISE_CALL on_tick(void*, double dt)
             // The station in your car keeps running through a short gap of the game's (a voice that ends and the
             // next that starts): pausing it there and starting it again made the cut longer.
             const bool tuned_here = our_live() && g_cur_x == int(i);
-            const unsigned grace = tuned_here ? 12000u : e->media_source(e->station_index()) && !elsewhere ? 4000u : 1500u;
+            // A station that plays your music (not an app) keeps running through the game's short gaps everywhere: the
+            // speakers of clubs, bars and shops stop their voice for a moment between songs or as you move, and a
+            // station stopped after 1.5 s started again from nothing each time: 8 to 16 s of silence (#174).
+            const bool app = e->media_source(e->station_index());
+            const unsigned grace = tuned_here || !app ? 12000u : !elsewhere ? 4000u : 1500u;
             const bool held = g_ad_hold && g_break_station == int(i) + 1;   // an ad break on it (#106)
             // While you drive on another station or with the radio off, a car that passes doesn't start your app.
             static uint64_t s_here_ms[fm::kMaxExtraStations] = {};

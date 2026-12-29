@@ -1356,6 +1356,16 @@ pub(crate) fn official() -> bool {
     OFFICIAL.load(Ordering::Acquire)
 }
 
+/// How often a Settings function caught while VISE hooks it is looked at again.
+const SETTINGS_RECHECK_MS: u64 = 50;
+
+/// Whether to look again at a Settings function whose entry is neither the game's nor VISE's (yet): for up to 3 s
+/// once VISE has been seen at another of them, else for half a second.
+fn retry_settings_check(attempt: u32, vise_seen: bool) -> bool {
+    let limit_ms = if vise_seen { 3000 } else { 500 };
+    u64::from(attempt + 1) * SETTINGS_RECHECK_MS <= limit_ms
+}
+
 pub fn install(base: usize, have_dictionary: bool, use_api: bool) {
     OFFICIAL.store(use_api, Ordering::Release);
     EXIT_REGISTERED.store(false, Ordering::Release);
@@ -1462,28 +1472,53 @@ pub fn install(base: usize, have_dictionary: bool, use_api: bool) {
     // The first entry is the legacy command router. Never even inspect it
     // when VISE offers command callbacks. Keep every widget check intact.
     let screen_detours = &screen_detours[usize::from(use_api)..];
+    // VISE 1.2 installs its three Settings detours one after the other on a thread of its own, at the time this runs:
+    // a function caught between (neither the game's bytes nor VISE's finished jump) is looked at again a moment later,
+    // for up to 3 s once VISE is seen at one of the others (else half a second), before Settings counts as taken
+    // (#179: one start in two fell back to the pause-only panel on VISE 1.2.1).
     let mut via_vise = None;
-    for &(name, rva, expected, _, _) in screen_detours {
-        // SAFETY: the executable is mapped at `base`; reading its code bytes.
-        let actual =
-            unsafe { std::slice::from_raw_parts((base + rva) as *const u8, expected.len()) };
-        if actual != expected {
-            if let Some(route) = shared_route(rva, actual, verified_route) {
-                via_vise = Some(route);
-                continue;
-            }
-            if rva != crate::native_screen::RVA_UI_COMMAND && vise_owned(base + rva) {
+    let mut chained: Vec<&str> = Vec::new();
+    let mut attempt = 0u32;
+    'check: loop {
+        via_vise = None;
+        chained.clear();
+        for &(name, rva, expected, _, _) in screen_detours {
+            // SAFETY: the executable is mapped at `base`; reading its code bytes.
+            let actual =
+                unsafe { std::slice::from_raw_parts((base + rva) as *const u8, expected.len()) };
+            if actual != expected {
+                if let Some(route) = shared_route(rva, actual, verified_route) {
+                    via_vise = Some(route);
+                    continue;
+                }
+                if rva != crate::native_screen::RVA_UI_COMMAND && vise_owned(base + rva) {
+                    chained.push(name);
+                    continue;
+                }
+                if retry_settings_check(attempt, !chained.is_empty()) {
+                    attempt += 1;
+                    std::thread::sleep(std::time::Duration::from_millis(SETTINGS_RECHECK_MS));
+                    continue 'check;
+                }
+                SHARED_UI.store(true, Ordering::Release);
                 crate::log(&format!(
-                    "pause entries: {name} is hooked by VISE (its Settings Pages); hooking in front of it"
+                    "pause entries: {name} entry bytes differ; nothing installed"
                 ));
-                continue;
+                return;
             }
-            SHARED_UI.store(true, Ordering::Release);
-            crate::log(&format!(
-                "pause entries: {name} entry bytes differ; nothing installed"
-            ));
-            return;
         }
+        break;
+    }
+    if attempt > 0 {
+        crate::log(&format!(
+            "pause entries: waited {} ms for VISE's Settings Pages to finish hooking",
+            u64::from(attempt) * SETTINGS_RECHECK_MS
+        ));
+    }
+    for name in chained {
+        crate::log(&format!(
+            "pause entries: {name} is hooked by VISE (its Settings Pages); hooking in front of it"
+        ));
     }
     // SAFETY: the slot lies inside the mapped executable.
     let exit_slot = unsafe { crate::host::read_slot(base + ns::SLOT_SETTINGS_APP_EXIT as usize) };
@@ -1570,6 +1605,14 @@ pub(crate) fn return_to_radio(hosted: bool) {
 }
 #[cfg(test)]
 pub(crate) mod tests {
+    #[test]
+    fn a_settings_function_caught_while_vise_hooks_it_is_looked_at_again() {
+        use super::retry_settings_check as retry;
+        // Half a second when VISE isn't seen at another Settings function, three once it is.
+        assert!(retry(0, false) && retry(9, false) && !retry(10, false));
+        assert!(retry(10, true) && retry(59, true) && !retry(60, true));
+    }
+
     use super::*;
     #[test]
     fn only_confirmed_vise_commands_are_shareable() {

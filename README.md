@@ -143,7 +143,7 @@ Formats the mod can't play, such as Opus, are converted to MP3 by the server, wh
 
 With game audio on, open the **Stations** tab in the Custom Radio settings, turn on **Multiple stations** (or set `separate_stations=1` in `radio.ini`) and restart the game. Custom then plays your `music` folder, and every other source gets a station of its own on the radio wheel:
 
-- **A folder in `stations`** is a station. Put songs and a square `logo.png` in it: that's its logo on the wheel (with VISE 0.4 or newer) and on the Now Playing card. Without a `logo.png`, the station's logo is the cover art of its first song that has one (kept as `logo-from-songs.jpg`). Restart the game after changing a logo.
+- **A folder in `stations`** is a station. Put songs and a square `logo.png` in it: that's its logo on the wheel (with VISE 0.4 or newer) and on the Now Playing card. Without a `logo.png`, the station's logo is the cover art of its first song that has one (kept as `logo-from-songs.jpg`). Restart the game after changing a logo. VISE has room for 16 pictures on the wheel, shared by every mod: Custom and about 15 stations get their own logo, and the rest show the game's icon.
 - **Spotify, Apple Music, TIDAL, the Media app, each YouTube link, each internet radio stream and each Plex or Subsonic playlist** you turned on become stations too. The mod makes a small folder for each one in `stations`, to keep its number, logo and settings.
 - **Only want some of them?** In **Music sources → Your sources**, switch off the ones you don't want as stations (the apps have their own switches in that tab). They come off Custom right away, and their stations go the next time the game starts.
 
