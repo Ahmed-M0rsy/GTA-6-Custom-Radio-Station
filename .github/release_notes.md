@@ -3,7 +3,7 @@ Play your own music (MP3, FLAC, WAV, OGG, MP4 / M4A / AAC, WMA), YouTube / YouTu
 
 ### New in 2.3.0
 
-**Everything from the original project's 2.1.0, with the phone page: VISE 1.2, Simplified Chinese, station logos from your songs, and fixes.** Built for VISE 1.2.0.
+**Everything from the original project's 2.1.0, with the phone page: VISE 1.2, Simplified Chinese, station logos from your songs, and fixes.** Built for VISE 1.2.0, and tried in the game on it with LarpMoreBetter.
 
 (The original project and this one both have a 2.1.0. They are different versions.)
 
