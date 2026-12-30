@@ -650,9 +650,9 @@ impl Hosted {
         }
     }
     fn caption(text: &std::ffi::CStr, exit_registered: bool) -> Option<Self> {
-        if text == c"Custom Radio Settings" {
+        if crate::matches_sidebar_radio(text) {
             Some(Self::Radio)
-        } else if exit_registered && text == c"Exit Game" {
+        } else if exit_registered && crate::matches_sidebar_exit(text) {
             Some(Self::Exit)
         } else {
             None
@@ -1172,7 +1172,7 @@ unsafe fn bind_sidebar(base: usize, after_exit: bool) -> bool {
 #[unsafe(no_mangle)]
 pub extern "C" fn cr_radio_label(hash: u32) -> *const c_char {
     if hash == HASH_RADIO {
-        return c"Custom Radio Settings".as_ptr();
+        return crate::sidebar_radio_ptr();
     }
     crate::native_screen::text_for(hash).unwrap_or(std::ptr::null())
 }
@@ -1313,6 +1313,7 @@ unsafe extern "C" {
     fn cr_vise_route(entry: *const u8) -> usize;
     fn cr_entry_owner(name: *const std::ffi::c_char, entry: *const u8, expected: *const u8, len: usize);
     fn cr_runner_hook(entry: *const u8, expected: *const u8, len: usize) -> bool;
+    fn cr_vise_owns(at: usize) -> bool;
 }
 /// The runner's own hook on the Settings rows, the one change of that function ours can go in front of.
 fn runner_rows(rva: usize, entry: &[u8], expected: &[u8]) -> bool {
@@ -1334,6 +1335,19 @@ fn report_owner(name: &str, entry: usize, expected: &[u8]) {
     }
     #[cfg(test)]
     let _ = (name, entry, expected);
+}
+/// VISE 1.2 and newer detour the Settings screen's tabs, rows and update for their native Settings Pages. A function
+/// whose entry is VISE's jump is chained: the radio's detour goes in front, and both pass the call on untouched
+/// unless their own page is the one opening.
+fn vise_owned(at: usize) -> bool {
+    #[cfg(not(test))]
+    // SAFETY: the verifier reads code bytes under a fault guard.
+    unsafe { cr_vise_owns(at) }
+    #[cfg(test)]
+    {
+        let _ = at;
+        false
+    }
 }
 fn verified_route(entry: &[u8]) -> usize {
     if entry.len() != 16 {
@@ -1480,6 +1494,12 @@ pub fn install(base: usize, have_dictionary: bool, use_api: bool) {
         if actual != expected {
             if let Some(route) = shared_route(rva, actual, verified_route) {
                 via_vise = Some(route);
+                continue;
+            }
+            if rva != crate::native_screen::RVA_UI_COMMAND && vise_owned(base + rva) {
+                crate::log(&format!(
+                    "pause entries: {name} is hooked by VISE (its Settings Pages); hooking in front of it"
+                ));
                 continue;
             }
             if runner_rows(rva, actual, expected) {
@@ -1675,6 +1695,31 @@ pub(crate) mod tests {
         assert_eq!(Hosted::caption(c"Exit Game Settings", true), None);
         assert_ne!(Hosted::Exit.widget(), Hosted::Radio.widget());
         assert_ne!(Hosted::Exit.widget(), SETTINGS_WIDGET);
+    }
+    #[test]
+    fn localized_caption_matcher_accepts_custom_and_english_default() {
+        let custom_radio = c"自定义电台设置";
+        let custom_exit = c"退出游戏";
+        assert!(crate::caption_matches(
+            custom_radio,
+            custom_radio.as_ptr(),
+            c"Custom Radio Settings"
+        ));
+        assert!(crate::caption_matches(
+            c"Custom Radio Settings",
+            custom_radio.as_ptr(),
+            c"Custom Radio Settings"
+        ));
+        assert!(!crate::caption_matches(
+            c"Other Plugin",
+            custom_radio.as_ptr(),
+            c"Custom Radio Settings"
+        ));
+        assert!(crate::caption_matches(
+            custom_exit,
+            custom_exit.as_ptr(),
+            c"Exit Game"
+        ));
     }
     #[test]
     fn stale_plugin_focus_cannot_redirect_map_or_settings() {

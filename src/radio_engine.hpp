@@ -121,6 +121,7 @@ public:
     void heartbeat();                 // called every game tick; audio pauses if ticks stop (game paused)
     void set_tracks(int station, std::vector<YtTrack> tracks);   // a YouTube station's songs (any thread)
     int track_list_state(int station); // 0 checking, 1 ready, 2 failed
+    std::shared_ptr<const std::vector<YtTrack>> track_list(int station);   // its songs now (null = still checking)
     // A new list of local music files (any thread): new songs join the play order at random places among
     // the ones not played yet, removed ones drop out, the song playing goes on.
     void set_files(std::vector<std::wstring> files);

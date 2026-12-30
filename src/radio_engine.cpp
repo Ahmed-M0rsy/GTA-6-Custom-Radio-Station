@@ -1009,6 +1009,12 @@ int RadioEngine::track_list_state(int station)
     return yt_[station]->empty() ? 2 : 1;
 }
 
+std::shared_ptr<const std::vector<YtTrack>> RadioEngine::track_list(int station)
+{
+    std::lock_guard<std::mutex> lk(yt_mu_);
+    return station >= 0 && station < (int)yt_.size() ? yt_[station] : nullptr;
+}
+
 void RadioEngine::set_files(std::vector<std::wstring> files)
 {
     std::lock_guard<std::mutex> lk(files_mu_);
