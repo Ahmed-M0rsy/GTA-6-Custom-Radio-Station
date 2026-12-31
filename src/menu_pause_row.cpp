@@ -12,6 +12,7 @@
 #include <vector>
 #include "menu_shared_pause.hpp"
 #include "menu_vise_route.hpp"
+#include "menu_entry_owner.hpp"
 #include "menu_vise_pause.hpp"
 
 namespace fm::pause_row {
@@ -130,6 +131,9 @@ extern "C" uintptr_t cr_vise_route(const unsigned char* entry) noexcept {
     if(!route)cr_log("unrecognized pause input handler; keeping the existing provider");
     via_vise=route!=0;
     return route;
+}
+extern "C" void cr_entry_owner(const char* name,const uint8_t* entry,const uint8_t* expected,size_t len) {
+    if(auto fn=report.load())fn("native radio: %s %s",name,entry_owner(entry,expected,len).c_str());
 }
 // VISE 1.2 hooks the same three Settings functions as the radio (its native Settings Pages). Is the jump at `at`
 // VISE's own: an E9 / EB / FF 25 jump (or a short chain of them, a hook library's relay) that ends inside

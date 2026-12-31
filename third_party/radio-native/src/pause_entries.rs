@@ -1311,6 +1311,7 @@ fn after_providers(settings: u32, provider: Option<u32>) -> u32 {
 #[cfg(not(test))]
 unsafe extern "C" {
     fn cr_vise_route(entry: *const u8) -> usize;
+    fn cr_entry_owner(name: *const std::ffi::c_char, entry: *const u8, expected: *const u8, len: usize);
     fn cr_vise_owns(at: usize) -> bool;
     fn cr_native_relay(at: usize) -> bool;
 }
@@ -1338,6 +1339,16 @@ fn native_relay(at: usize) -> bool {
         let _ = at;
         false
     }
+}
+/// Names in radio.log who changed a function the settings page needs.
+fn report_owner(name: &str, entry: usize, expected: &[u8]) {
+    #[cfg(not(test))]
+    if let Ok(name) = std::ffi::CString::new(name) {
+        // SAFETY: `entry` is code of the mapped executable, as long as `expected`.
+        unsafe { cr_entry_owner(name.as_ptr(), entry as *const u8, expected.as_ptr(), expected.len()) }
+    }
+    #[cfg(test)]
+    let _ = (name, entry, expected);
 }
 fn verified_route(entry: &[u8]) -> usize {
     if entry.len() != 16 {
@@ -1523,6 +1534,7 @@ pub fn install(base: usize, have_dictionary: bool, use_api: bool) {
                 crate::log(&format!(
                     "pause entries: {name} entry bytes differ; nothing installed"
                 ));
+                report_owner(name, base + rva, expected);
                 return;
             }
         }
