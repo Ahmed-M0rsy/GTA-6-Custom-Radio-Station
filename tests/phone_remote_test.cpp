@@ -108,6 +108,9 @@ static PhoneState with_songs()
     s.song = L"sc-55";
     s.queued = {{7, "Next \"one\""}};
     s.links = {{"https://youtube.com/playlist?list=PLx", "Chill Mix", "Ready"}};
+    static const auto facts = std::make_shared<const fm::SongFacts>(fm::SongFacts{
+        {L"sc-55", {"Hip-Hop", 92}}, {L"-_bbbbbbbb2", {"hip-hop", 0}}, {kFiles[1], {"", 120}}, {L"C:\\elsewhere\\secret.mp3", {"Pop", 100}}});
+    s.facts = facts;
     return s;
 }
 
@@ -126,6 +129,16 @@ static int serve_demo(const std::wstring& dir)
     }
     const auto list = std::make_shared<const std::vector<fm::YtTrack>>(many);
     s.sources[1].songs.tracks = list;
+    s.source = 2;
+    s.song = L"demo0";
+    const auto known = [&](int upto) {   // found out little by little
+        auto f = std::make_shared<fm::SongFacts>();
+        static const char* genres[] = {"Pop", "Arabic", "Hip-Hop/Rap", "", "Dance"};
+        for (int i = 0; i < upto; ++i) (*f)[std::wstring(many[i].id.begin(), many[i].id.end())] = {genres[i % 5], i % 7 ? 70 + i * 13 % 77 : 0};
+        s.facts = f;
+    };
+    known(60);
+    const auto began = GetTickCount64();
     s.queued.clear();
     unsigned ids = 0;
     int song = 0;
@@ -134,6 +147,7 @@ static int serve_demo(const std::wstring& dir)
         const auto now = GetTickCount64();
         if (!s.paused) s.pos_s += double(now - last) / 1000;
         last = now;
+        if (now - began > 20000 && s.facts->size() < 100) known(1123);
         const PhoneCommand c = fm::phone_take();
         switch (c.kind) {
         case PhoneCommand::next_song: song = (song + 1) % 1123; s.pos_s = 0; if (!s.queued.empty()) s.queued.erase(s.queued.begin()); break;
@@ -287,6 +301,28 @@ int main(int argc, char** argv)
     T(c.kind == PhoneCommand::queue && c.value == 2 && c.song == L"-_bbbbbbbb2" && c.text == "Three");
     c = fm::phone_take();
     T(c.kind == PhoneCommand::unqueue && c.value == 7);
+    // Genres and tempos: only of the songs in the list, and nothing about other files.
+    fm::phone_publish(with_songs());
+    j = read(get("/api/state").body);
+    T(j.s("genre") == "Hip-Hop" && j.n("bpm") == 92 && j.n("facts") > 0);
+    r = get("/api/facts/2");
+    auto known = read(r.body);
+    const auto& facts = known.get("songs")->arr;
+    T(r.status == 200 && known.n("facts") == j.n("facts") && known.get("genres")->arr.size() == 1 && known.get("genres")->arr[0].str == "Hip-Hop");
+    T(facts.size() == 2 && facts[0].arr[0].str == "sc-55" && facts[0].arr[1].num == 0 && facts[0].arr[2].num == 92 && facts[1].arr[1].num == 0 && facts[1].arr[2].num == 0);
+    r = get("/api/facts/0");
+    known = read(r.body);
+    T(known.get("songs")->arr.size() == 1 && known.get("songs")->arr[0].arr[0].str == playing && known.get("songs")->arr[0].arr[1].num == -1 && known.get("songs")->arr[0].arr[2].num == 120);
+    T(r.body.find("music") == std::string::npos && r.body.find("secret") == std::string::npos);
+    T(read(get("/api/facts/3").body).get("songs")->arr.empty() && get("/api/facts/1").status == 404 && get("/api/facts/").status == 404);
+    T(ask("GET", "/api/facts/2", nullptr).status == 403 && ask("GET", "/api/facts/2", &bad).status == 401);
+    PhoneState more = with_songs();
+    more.facts = std::make_shared<const fm::SongFacts>();
+    fm::phone_publish(more);
+    known = read(get("/api/state").body);
+    T(known.n("facts") > j.n("facts") && known.s("genre").empty() && known.n("bpm") == 0);
+    fm::phone_publish(with_songs());
+    fm::phone_take();
     T(song("play", "0", "sc-55") == 404 && song("play", "3", "sc-55") == 404 && song("play", "2", "") == 404 && song("play", "9", file) == 404);
     T(song("play", "0", file, "4") == 404 && song("play", "0", "C:\\\\Windows\\\\win.ini") == 404);
 

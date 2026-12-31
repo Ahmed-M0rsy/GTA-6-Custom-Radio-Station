@@ -26,6 +26,7 @@ svg{width:1em;height:1em;fill:currentColor;display:block}
 #title{font-size:clamp(26px,8vw,36px);line-height:1.15;font-weight:800;overflow-wrap:anywhere;text-wrap:balance;
 display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden}
 #artist{color:var(--dim);font-size:18px;margin-top:6px;overflow-wrap:anywhere}
+#facts{color:var(--sun);font-size:15px;margin-top:6px}
 #song{min-height:150px;display:flex;flex-direction:column;justify-content:flex-end}
 #msg{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
 input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:36px;background:none;cursor:pointer;touch-action:pan-y;--v:0%}
@@ -67,6 +68,9 @@ nav button:focus-visible{outline-offset:-4px}
 .row b,.row span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .row b{font-weight:600}
 .row span{color:var(--dim);font-size:14px}
+.row em{display:block;font-style:normal;color:var(--sun);font-size:13px}
+.pair{display:flex;gap:10px}
+.pair>*{min-width:0;flex:1}
 .row.on b{color:var(--hot)}
 #linklist .row b,#linklist .row span{white-space:normal;overflow-wrap:anywhere}
 .row button.side{flex:none;min-width:52px;padding:0 8px;color:var(--dim);display:grid;place-items:center;font-size:24px}
@@ -89,7 +93,7 @@ background:var(--text);color:#2a0a24;border-radius:12px;padding:10px 16px;overfl
 <div id="radio" hidden style="display:contents">
 <p id="msg" role="status" hidden></p>
 <div id="player" class="view">
-<section id="song"><p id="station" dir="auto"></p><h1 id="title" dir="auto"></h1><p id="artist" dir="auto"></p></section>
+<section id="song"><p id="station" dir="auto"></p><h1 id="title" dir="auto"></h1><p id="artist" dir="auto"></p><p id="facts"></p></section>
 <div id="seekbox"><input id="seek" type="range" min="0" max="1" step="1" value="0" aria-label="Place in the song">
 <div class="times"><span id="pos"></span><span id="len"></span></div></div>
 <div class="keys">
@@ -107,6 +111,10 @@ background:var(--text);color:#2a0a24;border-radius:12px;padding:10px 16px;overfl
 <div id="songs" class="view" hidden>
 <select id="from" class="field free" aria-label="Music source"></select>
 <input id="find" class="field free" type="search" autocomplete="off" placeholder="Search songs or artists" aria-label="Search songs or artists">
+<div id="filters" class="pair" hidden>
+<select id="genre" class="field free" aria-label="Genre"></select>
+<select id="tempo" class="field free" aria-label="Tempo"><option value="">Any tempo</option><option value="0-90">Slow (under 90)</option><option value="90-120">Medium (90-119)</option><option value="120-999">Fast (120+)</option></select>
+</div>
 <p id="count" class="dim" role="status"></p>
 <div id="list"></div>
 <button id="more" class="free" hidden>Show more</button>
@@ -133,7 +141,7 @@ const $=id=>document.getElementById(id);
 const store={get(k){try{return localStorage.getItem(k)||''}catch{return ''}},set(k,v){try{localStorage.setItem(k,v)}catch{}}};
 let token=store.get('radio-token'),state=null,at=0,timer=0,busy=false,listed='';
 const held={seek:0,vol:0};
-let view='player',songs=null,loading='',picked=null,shown=0,found=[],marked='',said=-1,toastTimer=0,queueShown='',linksShown='';
+let view='player',songs=null,loading='',picked=null,shown=0,found=[],marked='',said=-1,facts=null,factsBusy=false,toastTimer=0,queueShown='',linksShown='';
 async function call(path,body,ms){
   const stop=new AbortController(),t=setTimeout(()=>stop.abort(),ms||4000);
   try{return await fetch(path,{method:body?'POST':'GET',headers:{'X-Radio-Token':token},body:body&&JSON.stringify(body),signal:stop.signal,cache:'no-store'})}
@@ -203,6 +211,7 @@ function draw(){
   $('station').textContent=s.name;
   $('title').textContent=s.title||(s.here?'Loading the song':'Not tuned in');
   $('artist').textContent=s.artist;
+  $('facts').textContent=told(s.genre,s.bpm);$('facts').style.textAlign=side(s.title);
   for(const id of ['prev','next','pause','repeat'])$(id).disabled=!on;
   $('seek').disabled=!on||s.paused;
   $('pp').setAttribute('d',s.paused?'M8 5v14l11-7z':'M6 5h4v14H6zm8 0h4v14h-4z');
@@ -225,6 +234,8 @@ function draw(){
   drawQueued();drawFrom();drawLinks();drawSongs();
 }
 const make=(tag,text,cls)=>{const e=document.createElement(tag);if(text)e.textContent=text;if(cls)e.className=cls;return e};
+const side=title=>/^[^\p{L}]*[\u0590-\u08ff]/u.test(title)?'right':'left';   // under a title in Arabic or Hebrew
+const told=(genre,bpm)=>[genre,bpm?bpm+' BPM':''].filter(Boolean).join(' \u00b7 ');
 const heard=()=>state&&state.running&&state.here;
 // A row: a wide part with a title and a line under it, and small buttons next to it.
 function row(tag,title,under){
@@ -258,7 +269,7 @@ async function drawSongs(){
   if(view!=='songs'||!state)return;
   const s=from(),key=s?state.station+':'+s[0]+':'+s[2]:'';
   if(!s||!s[2]||!s[3]){
-    songs=null;$('list').replaceChildren();$('more').hidden=true;
+    songs=facts=null;$('list').replaceChildren();$('more').hidden=$('filters').hidden=true;
     $('count').textContent=s&&s[2]?'No songs here.':'No song list here. Radio streams and music apps have none, and a new link is still being read.';
     return;
   }
@@ -272,16 +283,50 @@ async function drawSongs(){
     loading='';
     if(!got){if(!songs)$('count').textContent='The songs did not load. Trying again.';return}   // the next poll asks again
     songs={key,source:s[0],total:got.total,all:got.songs.map(x=>({key:x[0],title:x[1],artist:x[2],len:x[3],text:plain(x[1]+' '+x[2])}))};
-    search();
+    facts=null;drawFilters();search();
   }
-  mark();
+  mark();drawFacts();
 }
-function search(){
+// Genres and tempos come in while the game finds them out: asked for again when there are more, not more than every 10 s.
+async function drawFacts(){
+  if(!songs||factsBusy||facts&&(facts.no===state.facts||performance.now()-facts.at<10000))return;
+  factsBusy=true;
+  const of=songs;
+  let got=null;
+  try{const r=await call('/api/facts/'+of.source,null,15000);if(r.ok)got=await r.json()}catch{}
+  factsBusy=false;
+  if(!got||songs!==of)return;
+  facts={no:got.facts,at:performance.now(),genres:got.genres};
+  const by=new Map(got.songs.map(x=>[x[0],x]));
+  for(const s of of.all){const x=by.get(s.key);s.genre=x&&x[1]>=0?got.genres[x[1]]:'';s.bpm=x?x[2]:0}
+  drawFilters();
+  if($('genre').value||$('tempo').value)search(true);
+  for(const r of $('list').children){
+    const s=of.all.find(x=>x.key===r.dataset.key);
+    if(s)r.querySelector('em').textContent=told(s.genre,s.bpm);
+  }
+}
+function drawFilters(){
+  const count=new Map(),e=$('genre'),was=e.value;
+  for(const s of songs.all)if(s.genre)count.set(s.genre,(count.get(s.genre)||0)+1);
+  const names=[...count.keys()].sort((a,b)=>count.get(b)-count.get(a)||a.localeCompare(b)),timed=songs.all.some(s=>s.bpm);
+  $('filters').hidden=!names.length&&!timed;
+  e.hidden=!names.length;$('tempo').hidden=!timed;
+  if(!timed)$('tempo').value='';
+  if(document.activeElement===e)return;
+  e.replaceChildren(...['',...names].map(n=>{const o=make('option',n?n+' ('+count.get(n)+')':'All genres');o.value=n;return o}));
+  e.value=count.has(was)?was:'';
+}
+function search(stay){
   if(!songs)return;
   const words=plain($('find').value).split(/\s+/).filter(Boolean);
-  found=songs.all.filter(s=>words.every(w=>s.text.includes(w)));
-  shown=0;$('list').replaceChildren();more();
-  $('count').textContent=words.length?(found.length?found.length+' found':'Nothing found. Try fewer letters.'):
+  const genre=$('genre').value,[least,most]=($('tempo').value||'0-0').split('-').map(Number),had=found;
+  found=songs.all.filter(s=>words.every(w=>s.text.includes(w))&&(!genre||s.genre===genre)&&(!most||s.bpm>=least&&s.bpm<most&&s.bpm>0));
+  if(stay===true){   // more is known: the rows shown stay where they are when nothing changes
+    if(found.length===had.length&&found.every((s,i)=>s===had[i]))return;
+    const rows=Math.max(shown,100);shown=0;$('list').replaceChildren();while(shown<rows&&shown<found.length)more();
+  }else{shown=0;$('list').replaceChildren();more()}
+  $('count').textContent=words.length||genre||most?(found.length?found.length+' found':(words.length?'Nothing found. Try fewer letters.':'No songs like that found yet.')):
     songs.total>songs.all.length?'The first '+songs.all.length+' of '+songs.total+' songs':'';
   mark();
 }
@@ -289,6 +334,7 @@ function more(){
   const part=found.slice(shown,shown+100);
   $('list').append(...part.map(s=>{
     const r=row('button',s.title||s.key,[s.artist,s.len?clock(s.len*1000):''].filter(Boolean).join(' \u00b7 ')),n=make('button','','side');
+    const e=make('em',told(s.genre,s.bpm));e.style.textAlign=side(s.title);r.firstChild.append(e);
     r.dataset.key=s.key;r.firstChild.dataset.play='';
     n.dataset.next='';n.setAttribute('aria-label','Play next: '+s.title);
     n.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h12v2H3zm0 5h9v2H3zm0 5h9v2H3zm14-5h2v3h3v2h-3v3h-2v-3h-3v-2h3z"/></svg>';
@@ -313,7 +359,8 @@ $('list').onclick=async e=>{
   const s=songs.all.find(x=>x.key===r.dataset.key),play='play' in b.dataset;
   if(s&&await send(play?'play':'queue',songs.source,{song:s.key}))toast((play?'Starting: ':'Plays next: ')+s.title);
 };
-$('find').oninput=search;
+$('find').oninput=$('tempo').onchange=()=>search();
+$('genre').onchange=e=>{e.target.blur();search()};
 $('more').onclick=more;
 new IntersectionObserver(e=>{if(e.some(x=>x.isIntersecting)&&!$('more').hidden)more()},{rootMargin:'600px'}).observe($('more'));
 $('from').onchange=e=>{picked=+e.target.value===state.source?null:+e.target.value;e.target.blur();drawSongs()};

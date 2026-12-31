@@ -53,6 +53,7 @@
 #include "cover_art.hpp"
 #include "phone_remote.hpp"
 #include "server_music.hpp"
+#include "song_info.hpp"
 #include "wheel_hold.hpp"
 #include "auxvi_panel.hpp"
 
@@ -161,6 +162,7 @@ struct Config {
     bool pause_on_calls = true;    // 0: Custom and your stations keep playing through a phone call (#139)
     bool phone_remote = false;     // the page that controls the radio from a phone (phone_remote.cpp)
     int  phone_remote_port = 8690;
+    bool song_genres = false;      // genres looked up online (song_info.cpp)
     bool exit_game_menu = false;   // optional pause action, read once on startup
     bool show_song = true;               // put the song playing on Custom in its wheel label
     bool song_lines = true;              // the wheel's own song title / artist lines for Custom
@@ -413,6 +415,9 @@ const char kDefaultIni[] =
     "; a new one, then restart the game. Another port: phone_remote_port (1024-65535).\n"
     "phone_remote=0\n"
     "phone_remote_port=8690\n"
+    "; Phone page: 1 = look up the genre of songs whose file doesn't say it (YouTube, SoundCloud). Sends their title\n"
+    "; and artist to Apple's iTunes Search, a few songs a minute, once per song (kept in song-info.txt).\n"
+    "song_genres=0\n"
     "; wheel mode: 1 = show the song title and artist on the radio wheel's own song lines\n"
     "; (the smaller text under the station name), like the game's stations. Needs custom_text=1.\n"
     "song_lines=1\n"
@@ -841,6 +846,7 @@ Config parse_config(const std::string& text)
         if (parse_binding(c, k, v)) return;
         // (A chain of its own: the one below is as long as the compiler allows.)
         if (k == "PHONE_REMOTE") c.phone_remote = atoi(v.c_str()) != 0;
+        if (k == "SONG_GENRES") c.song_genres = atoi(v.c_str()) != 0;
         if (k == "PHONE_REMOTE_PORT") c.phone_remote_port = bounded_setting("phone_remote_port", v, c.phone_remote_port);
         if (k == "PLACE_MUSIC") c.place_music = atoi(v.c_str()) != 0;
         else if (k == "PLACE_KEEP") c.place_keep = v;
@@ -5566,6 +5572,13 @@ void VISE_CALL on_tick(void*, double dt)
                 const int m = x_here() ? group_member_of(g_cur_x, i) : -1;
                 s.sources.push_back({i, m >= 0 ? g_extras[g_cur_x].members[m].name : narrow(e.station_name(i)), e.songs(i)});
             }
+            {   // genres and tempos: of the source playing first
+                std::vector<fm::SongList> lists;
+                for (const auto& p : s.sources)
+                    if (p.songs.tracks || p.songs.files) lists.insert(p.index == s.source ? lists.begin() : lists.end(), p.songs);
+                fm::song_info_want(lists, {s.song, s.title, s.artist, s.len_s});
+                s.facts = fm::song_facts();
+            }
             fm::phone_publish(std::move(s));
         }
     }
@@ -6122,6 +6135,24 @@ static_assert(offsetof(vise_host_api_v1, is_menu_open) == 88);
 static_assert(offsetof(vise_host_api_v1, register_script) == 128);
 static_assert(offsetof(vise_host_api_v1, register_hud) == 152);
 #endif
+// Genres and tempos for the phone page: rests until the page is on.
+static void start_song_info() {
+    fm::SongInfoSetup s;
+    s.log = &logf;
+    s.dir = g_dir;
+    s.downloaded = [](const std::wstring& id) { std::wstring path; return fm::yt_cached(narrow(id), path); };
+    s.decode = &fm::song_samples;
+    s.get = [](const std::string& url, std::string& body, const std::atomic<bool>& quit) {
+        fm::server::Get get;
+        get.url = url;
+        get.receive_ms = 15000;
+        get.quit = &quit;
+        return fm::server::http_get(get, &body);
+    };
+    fm::song_info_use(g_cfg.phone_remote, g_cfg.song_genres);
+    fm::song_info_start(std::move(s));
+}
+
 VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info)
 {
     const vise::Host api(host);
@@ -6704,6 +6735,7 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info)
     if (api.register_tick(&on_tick, nullptr, &g_tick) == VISE_OK) {
         g_tick_registered = true;
         if (g_cfg.phone_remote) fm::phone_start(&logf, g_dir, g_cfg.phone_remote_port);
+        start_song_info();
         // custom_text=0 leaves the game's text lookup alone entirely, so translation mods keep it (#121).
         if (g_cfg.wheel_mode && g_cfg.custom_text) fm::text_hook_install(&logf,kTemplateLabel);
         fm::pause_row::install(&logf,g_menu.act,host);
@@ -6730,6 +6762,7 @@ VISE_PLUGIN_SHUTDOWN(const vise_host_api_v1* host)
     g_game_vol_applied = -1;
     g_tick_registered = false;
     fm::phone_stop();
+    fm::song_info_stop();
     native_panel.close();
     volume_saves.flush(GetTickCount64(),true);
     fm::pause_row::shutdown();

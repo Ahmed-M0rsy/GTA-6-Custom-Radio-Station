@@ -758,20 +758,43 @@ struct Leveler {
 
 } // namespace
 
-bool level_measure_song(const std::string& key, double* lufs, double* peak, const std::atomic<bool>& stop)
+// A song to read in the background (not to play): a file, or a YouTube / server song when it is downloaded.
+static std::unique_ptr<Source> open_quietly(const std::wstring& song, bool file)
 {
     std::unique_ptr<Source> s;
-    if (key.rfind("f:", 0) == 0) {
-        s = open_file(widen(key.substr(2)));
-    } else if (key.rfind("yt:", 0) == 0) {
+    if (file) {
+        s = open_file(song);
+    } else {
         std::wstring path;
-        const std::string id = key.substr(3);
-        if (!yt_cached(id, path)) return false;
+        const std::string id = narrow(song);
+        if (!yt_cached(id, path)) return nullptr;
         auto y = std::make_unique<YtSource>(id, narrow(path), false, 0.0, true);   // lowest priority
-        if (!y->ok) return false;
+        if (!y->ok) return nullptr;
         s = std::move(y);
     }
-    if (!s || !s->rate || !s->channels) return false;
+    if (!s || !s->rate || !s->channels) return nullptr;
+    return s;
+}
+
+bool song_samples(const std::wstring& song, bool file, const std::function<bool(const int16_t*, size_t, unsigned, unsigned)>& sink)
+{
+    const auto s = open_quietly(song, file);
+    if (!s) return false;
+    std::vector<int16_t> buf(4096 * 2);
+    size_t all = 0;
+    while (const size_t n = s->read(buf.data(), 4096)) {
+        all += n;
+        if (!sink(buf.data(), n, s->channels, s->rate)) break;
+    }
+    return all > 0;
+}
+
+bool level_measure_song(const std::string& key, double* lufs, double* peak, const std::atomic<bool>& stop)
+{
+    const bool file = key.rfind("f:", 0) == 0;
+    if (!file && key.rfind("yt:", 0) != 0) return false;
+    const auto s = open_quietly(widen(key.substr(file ? 2 : 3)), file);
+    if (!s) return false;
     LoudnessMeter m;
     m.reset(s->rate, s->channels);
     std::vector<int16_t> buf(4096 * 2);

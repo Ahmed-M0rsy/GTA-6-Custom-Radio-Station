@@ -9,6 +9,7 @@
 #include <atomic>
 #include <cstdint>
 #include <deque>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -51,6 +52,9 @@ struct NowPlaying {
     std::wstring file;    // the file the sound comes from (empty for streams and streaming apps)
     std::shared_ptr<const std::vector<uint8_t>> art;   // encoded cover picture from the streaming app, if any
 };
+
+// Decodes a song (a file, or a downloaded YouTube / server song) from its start until the sink says enough.
+bool song_samples(const std::wstring& song, bool file, const std::function<bool(const int16_t*, size_t, unsigned, unsigned)>& sink);
 
 class RadioEngine {
 public:

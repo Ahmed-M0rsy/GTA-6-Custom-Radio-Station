@@ -1,4 +1,4 @@
-// tags.hpp  --  read song title / artist from music file tags (no game code, no Windows code).
+// tags.hpp  --  read song title / artist / genre from music file tags (no game code, no Windows code).
 //
 // Supported: MP3 (ID3v2.2/2.3/2.4, ID3v1), FLAC (Vorbis comment block), OGG Vorbis (comment
 // header), WAV (RIFF LIST/INFO and an embedded "id3 " chunk), MP4 / M4A (iTunes-style ilst tags).
@@ -15,6 +15,7 @@ namespace fm {
 struct TrackTags {
     std::string title;
     std::string artist;
+    std::string genre;     // as the file says it ("Hip-Hop"); numbers of the old ID3 list become their names
     // ReplayGain: dB to apply so the song (or its album) sits at the ReplayGain reference, -18 LUFS.
     // NaN when the file has no such tag. Read from REPLAYGAIN_TRACK_GAIN / REPLAYGAIN_ALBUM_GAIN
     // (ID3 TXXX frames, Vorbis comments) and R128_TRACK_GAIN / R128_ALBUM_GAIN (Opus, relative to -23 LUFS).

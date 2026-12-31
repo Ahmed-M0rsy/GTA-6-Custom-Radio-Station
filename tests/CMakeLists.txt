@@ -51,6 +51,13 @@ target_compile_options(gta6cr_phone_tests PRIVATE /utf-8)
 target_compile_definitions(gta6cr_phone_tests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)
 target_link_libraries(gta6cr_phone_tests PRIVATE ws2_32 iphlpapi bcrypt)
 
+# Genres and tempos: made-up songs, files and answers (no network).
+add_executable(gta6cr_song_info_tests song_info_test.cpp ../src/song_info.cpp ../src/tags.cpp)
+target_compile_features(gta6cr_song_info_tests PRIVATE cxx_std_20)
+target_compile_options(gta6cr_song_info_tests PRIVATE /utf-8)
+target_compile_definitions(gta6cr_song_info_tests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)
+target_link_libraries(gta6cr_song_info_tests PRIVATE ole32 user32)
+
 # Optional offline host fixture. Ordinary decoder/menu builds need no VISE checkout.
 set(GTA6CR_VISE_SOURCE "" CACHE PATH "VISE source checkout for the pause contract test")
 if(GTA6CR_VISE_SOURCE)

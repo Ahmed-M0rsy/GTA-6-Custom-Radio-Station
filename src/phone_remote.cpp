@@ -16,6 +16,7 @@
 #include <deque>
 #include <mutex>
 #include <thread>
+#include <unordered_map>
 
 #include "json_lite.hpp"
 #include "phone_remote_page.inc"
@@ -47,6 +48,7 @@ std::string g_help;
 PhoneState g_state;
 unsigned long long g_state_ms = 0;                  // 0 = nothing published yet
 std::deque<PhoneCommand> g_queue;
+unsigned g_facts_no = 0;                            // the last number given to what is known about songs
 unsigned g_list_no = 0;                             // the last number given to a source's list
 std::string g_said;
 unsigned g_said_no = 0;
@@ -240,19 +242,61 @@ std::string state_json()
     }
     j += "]";
     text("song", song);
+    SongFact fact;
+    if (s.facts && !s.song.empty())
+        if (const auto it = s.facts->find(s.song); it != s.facts->end()) fact = it->second;
+    text("genre", fact.genre); num("bpm", fact.bpm); num("facts", s.facts_no);
     return j + "}";
+}
+
+bool source_now(int source, PhoneSource& p, std::shared_ptr<const SongFacts>* facts = nullptr, unsigned* no = nullptr)
+{
+    std::lock_guard<std::mutex> lk(g_mu);
+    const auto it = std::find_if(g_state.sources.begin(), g_state.sources.end(), [&](const auto& s) { return s.index == source; });
+    if (it == g_state.sources.end()) return false;
+    p = *it;
+    if (facts) { *facts = g_state.facts; *no = g_state.facts_no; }
+    return true;
+}
+
+// What is known about a source's songs: the genres, and for each such song its key, the number of its genre in them
+// (-1 = not known) and its tempo.
+std::string facts_json(int source)
+{
+    PhoneSource p;
+    std::shared_ptr<const SongFacts> facts;
+    unsigned no = 0;
+    if (!source_now(source, p, &facts, &no)) return {};
+    std::vector<std::string> genres;
+    std::unordered_map<std::string, int> number;   // "Hip-Hop" and "hip-hop" are one
+    std::string songs;
+    const size_t n = facts ? std::min(song_count(p.songs), kMaxSongs) : 0;
+    for (size_t i = 0; i < n; ++i) {
+        const std::wstring song = p.songs.tracks ? utf16((*p.songs.tracks)[i].id) : (*p.songs.files)[i];
+        const auto it = facts->find(song);
+        if (it == facts->end()) continue;
+        int g = -1;
+        if (!it->second.genre.empty()) {
+            std::string low = it->second.genre;
+            for (char& c : low) if (c >= 'A' && c <= 'Z') c += 32;
+            const auto [at, fresh] = number.try_emplace(low, (int)genres.size());
+            if (fresh) genres.push_back(it->second.genre);
+            g = at->second;
+        }
+        songs += songs.empty() ? "[" : ",[";
+        quote(songs, p.songs.tracks ? (*p.songs.tracks)[i].id : file_key(song));
+        songs += "," + std::to_string(g) + "," + std::to_string(it->second.bpm) + "]";
+    }
+    std::string j = "{\"facts\":" + std::to_string(no) + ",\"genres\":[";
+    for (size_t i = 0; i < genres.size(); ++i) { if (i) j += ","; quote(j, genres[i]); }
+    return j + "],\"songs\":[" + songs + "]}";
 }
 
 // A source's songs: key, title, artist, seconds. The list is only read here (nobody changes a published one).
 std::string songs_json(int source)
 {
     PhoneSource p;
-    {
-        std::lock_guard<std::mutex> lk(g_mu);
-        const auto it = std::find_if(g_state.sources.begin(), g_state.sources.end(), [&](const auto& s) { return s.index == source; });
-        if (it == g_state.sources.end()) return {};
-        p = *it;
-    }
+    if (!source_now(source, p)) return {};
     const size_t all = song_count(p.songs), n = std::min(all, kMaxSongs);
     std::string j = "{\"list\":" + std::to_string(p.list) + ",\"total\":" + std::to_string(all) + ",\"songs\":[";
     j.reserve(n * 96 + 64);
@@ -370,10 +414,11 @@ std::string respond(const Request& r)
         return answer_json(401, "{}");
     if (r.method == "GET" && r.path == "/api/state") return answer_json(200, state_json());
     if (r.method == "POST" && r.path == "/api/do") return command(body);
-    if (const std::string songs = "/api/songs/"; r.method == "GET" && r.path.rfind(songs, 0) == 0) {
-        const std::string n = r.path.substr(songs.size());
+    for (const auto& [path, make] : {std::pair{"/api/songs/", &songs_json}, std::pair{"/api/facts/", &facts_json}}) {
+        if (r.method != "GET" || r.path.rfind(path, 0) != 0) continue;
+        const std::string n = r.path.substr(strlen(path));
         if (!n.empty() && n.size() < 5 && n.find_first_not_of("0123456789") == std::string::npos)
-            if (const std::string j = songs_json(atoi(n.c_str())); !j.empty()) return answer_json(200, j);
+            if (const std::string j = make(atoi(n.c_str())); !j.empty()) return answer_json(200, j);
     }
     return answer_json(404, "{}");
 }
@@ -572,6 +617,7 @@ void phone_publish(PhoneState s)
                 old.songs.files == now.songs.files) now.list = old.list;
         if (!now.list) now.list = ++g_list_no;
     }
+    s.facts_no = s.facts == g_state.facts ? g_state.facts_no : ++g_facts_no;
     g_state = std::move(s);
     g_state_ms = GetTickCount64();
 }
