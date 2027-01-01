@@ -194,7 +194,7 @@ extern "C" bool cr_native_relay(uintptr_t at) noexcept {
 // name gets the module's file name (UTF-8) for the log.
 extern "C" bool cr_runner_slot(uintptr_t to, char* name, size_t cap) noexcept {
     if(cap)name[0]=0;
-    __try{
+    {   // (no __try: nothing here reads memory that may be gone; VirtualQuery and the module calls only ask Windows)
         MEMORY_BASIC_INFORMATION mi{};
         if(!to || !VirtualQuery(reinterpret_cast<const void*>(to),&mi,sizeof mi) || mi.State!=MEM_COMMIT)return false;
         const DWORD exec=PAGE_EXECUTE|PAGE_EXECUTE_READ|PAGE_EXECUTE_READWRITE|PAGE_EXECUTE_WRITECOPY;
@@ -214,8 +214,6 @@ extern "C" bool cr_runner_slot(uintptr_t to, char* name, size_t cap) noexcept {
         if(cap)WideCharToMultiByte(CP_UTF8,0,file.c_str(),-1,name,int(cap)-1,nullptr,nullptr);
         if(cap)name[cap-1]=0;
         return true;
-    }__except(EXCEPTION_EXECUTE_HANDLER){
-        return false;
     }
 }
 // Only the prevalidated native Settings callbacks are registered.
