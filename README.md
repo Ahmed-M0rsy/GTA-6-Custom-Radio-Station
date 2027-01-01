@@ -248,6 +248,19 @@ The keyboard keys work without opening the wheel and fit any keyboard, including
 
 A tap changes the song when you let go, so holding never also skips. Change the hold times under **Controls → Controller - Radio wheel**; the controls box shows them, for example **Next source (hold 4s)**. Holds work in a car and on foot, with headphones or at a speaker. While a preset is set, the menu shows its bindings greyed out; choose **Custom** to change them. Shuffle and Custom on/off stay editable. See [Controls presets](SETTINGS.md#controls-presets) for details.
 
+### Phone remote
+
+Control the radio from your phone's browser. There is nothing to install on the phone.
+
+1. Connect the phone to the same network (Wi-Fi) as this PC.
+2. Turn on **Controls → Phone remote**. If Windows asks whether to allow the game on your network, allow **private networks** only.
+3. Open the address shown in that setting's help on your phone, such as `http://192.168.1.20:8690`, and type the PIN shown there.
+
+The page shows the song playing, and has next, previous, play / pause, seek, shuffle, repeat, volume and your music sources. It follows the same rules as the keyboard shortcuts: songs and sources change while Custom or one of your stations is what you hear. It also works while the game's window isn't in front. While the game is paused, the page waits with it.
+
+- **Safety:** It is off by default and only answers devices on your home network. The PIN is in `phone-pin.txt` in your [radio folder](#where-your-files-live): put 4 to 12 digits of your own there, or delete the file for a new PIN, then restart the game. The page uses plain `http://`, so use it on a network you trust, never on public Wi-Fi, and don't forward its port on your router.
+- **The page doesn't open:** Check that both are on the same network (a guest Wi-Fi is often kept apart), and that Windows Firewall allows the game on private networks. If the setting says the port can't be used, change `phone_remote_port` in `radio.ini` and restart the game. Lines starting with `phone:` in `radio.log` tell what happened; the PIN is never written there.
+
 ## In-game settings
 
 Open **Pause → Custom Radio Settings**, directly below **Settings**. There's no separate gameplay shortcut. Highlight a setting to see its default and when changes take effect.

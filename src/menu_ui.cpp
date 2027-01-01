@@ -1135,6 +1135,7 @@ View Menu::view(unsigned long long now) const {
         if (auto f = field(binding ? id.substr(1) : id)) {
             v.description=i18n::field_desc(f->key, f->description);
             v.note=i18n::field_note(f->key, f->note);
+            if (f->key=="phone_remote" && setting(*f)=="1" && act.phone_help) v.note=act.phone_help();
             if (effective_number(*f,setting(*f))!=setting(*f))
                 v.note+=" "+i18n::tr("msg.out_of_range_saved", "Your saved value is outside the range. It stays saved until you change it.");
             v.defaults=i18n::trf("fmt.default", "Default: {0}.", {display(*f,f->def)});
