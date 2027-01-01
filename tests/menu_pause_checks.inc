@@ -6,7 +6,7 @@ static int check_pause_entry(const wchar_t*) {
     const auto config=values(kDefaultIni);
     REQUIRE(!config.count("key_menu") && !config.count("pad_menu"));
     const auto saved=g_pad_now;
-    for(const auto buttons:{WORD(0),parse_pad("R1+R3"),WORD(0)}) {
+    for(const auto buttons:{uint32_t(0),parse_pad("R1+R3"),uint32_t(0)}) {
         g_pad_now=buttons;
         REQUIRE(!fm::pause_row::service(native_panel,g_menu.act,false,true));
         REQUIRE(!native_panel.active() && !g_menu.visible());

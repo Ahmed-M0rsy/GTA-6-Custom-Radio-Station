@@ -35,8 +35,8 @@ static int check_sdl_empty_discovery() {
     s.button=[](void*,int i) {return i==0;};
     s.axis=[](void*,int)->int16_t {return 0;};
     auto poll=[&] {
-        uint16_t a=0,b=0;uint8_t l=0,r=0;bool ps=false,xb=false;
-        return s.read(a,b,&l,&r,ps,xb) && xb && b==XINPUT_GAMEPAD_A;
+        uint16_t a=0,b=0;uint32_t e=0;uint8_t l=0,r=0;bool ps=false,xb=false;
+        return s.read(a,b,e,&l,&r,ps,xb) && xb && b==XINPUT_GAMEPAD_A;
     };
     for(int i=0;i<120;++i) REQUIRE(!poll());
     REQUIRE(scans==1); // Empty results are cached just like populated results.
