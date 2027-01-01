@@ -315,6 +315,90 @@ struct YtSource : Source {
     }
 };
 
+LogFn g_file_log = nullptr;   // for the free functions below (the first engine's log)
+
+// Opus (#194): the mod has no Opus decoder of its own, so ffmpeg (from YouTube's tools) decodes the file, like a
+// cached YouTube song. Its length comes from the file: the last Ogg page's sample count, less the start's pre-skip.
+double opus_length_seconds(const std::wstring& path)
+{
+    FILE* f = fm_wfopen_shared(path.c_str());
+    if (!f) return 0;
+    unsigned char head[64] = {};
+    const size_t got = fread(head, 1, sizeof head, f);
+    unsigned pre_skip = 0;
+    bool opus = false;
+    for (size_t i = 0; i + 12 <= got; ++i)
+        if (!memcmp(head + i, "OpusHead", 8)) { opus = true; pre_skip = head[i + 10] | (head[i + 11] << 8); break; }
+    double sec = 0;
+    if (opus && _fseeki64(f, 0, SEEK_END) == 0) {
+        const long long size = _ftelli64(f);
+        const long long back = std::min<long long>(size, 256 * 1024);
+        std::vector<unsigned char> tail((size_t)back);
+        if (back > 27 && _fseeki64(f, size - back, SEEK_SET) == 0 && fread(tail.data(), 1, tail.size(), f) == tail.size()) {
+            for (size_t i = tail.size() - 27; i-- > 0;) {
+                if (memcmp(&tail[i], "OggS", 4) != 0) continue;
+                unsigned long long granule = 0;
+                for (int b = 7; b >= 0; --b) granule = granule << 8 | tail[i + 6 + b];
+                if (granule != ~0ULL && granule > pre_skip) { sec = double(granule - pre_skip) / 48000.0; break; }
+            }
+        }
+    }
+    fclose(f);
+    return sec;
+}
+bool is_opus_file(const std::wstring& path)
+{
+    FILE* f = fm_wfopen_shared(path.c_str());
+    if (!f) return false;
+    unsigned char head[64] = {};
+    const size_t got = fread(head, 1, sizeof head, f);
+    fclose(f);
+    if (got < 36 || memcmp(head, "OggS", 4) != 0) return false;
+    for (size_t i = 0; i + 8 <= got; ++i)
+        if (!memcmp(head + i, "OpusHead", 8)) return true;
+    return false;
+}
+
+struct OpusFile : Source {
+    PcmProcess proc;
+    std::string input;
+    double duration = 0;
+    uint64_t pos = 0;
+    bool ok = false;
+    explicit OpusFile(const std::wstring& path) : input(narrow(path))
+    {
+        channels = 2;
+        rate = 48000;
+        duration = opus_length_seconds(path);
+        if (!yt_tools_ready()) {
+            static bool told = false;
+            if (!told && g_file_log) {
+                told = true;
+                g_file_log("custom-radio: Opus songs play through ffmpeg (YouTube's tools), which isn't here yet: they're skipped until it is");
+            }
+            rate = 0;
+            return;
+        }
+        ok = proc.start(input, 0, false);
+        if (!ok) rate = 0;
+    }
+    ~OpusFile() override { proc.stop(); }
+    size_t read(int16_t* o, size_t f) override
+    {
+        const size_t n = ok ? proc.read(o, f) : 0;
+        pos += n;
+        return n;
+    }
+    bool seek(uint64_t f) override
+    {
+        ok = proc.start(input, (double)f / rate, false);
+        pos = f;
+        return ok;
+    }
+    uint64_t length() override { return (uint64_t)(duration * 48000.0); }
+    bool waiting() override { return ok && !proc.ready(); }
+};
+
 struct LiveSource : Source {
     PcmProcess proc;
     explicit LiveSource(const std::string& url, const std::string& name)
@@ -376,7 +460,9 @@ std::unique_ptr<Source> open_file(const std::wstring& path)
     if (ends(L".mp3")) s = std::make_unique<Mp3File>(path);
     else if (ends(L".flac")) s = std::make_unique<FlacFile>(path);
     else if (ends(L".wav")) s = std::make_unique<WavFile>(path);
-    else if (ends(L".ogg")) s = std::make_unique<OggFile>(path);
+    else if (ends(L".ogg")) s = is_opus_file(path) ? std::unique_ptr<Source>(std::make_unique<OpusFile>(path))
+                                                  : std::unique_ptr<Source>(std::make_unique<OggFile>(path));
+    else if (ends(L".opus")) s = std::make_unique<OpusFile>(path);
     else if (ends(L".mp4") || ends(L".m4a") || ends(L".aac") || ends(L".wma")) s = std::make_unique<Mp4File>(path);
     const bool built_in = !dynamic_cast<Mp4File*>(s.get());
     if (!s || s->channels == 0 || s->channels > 2 || s->rate == 0)
@@ -445,6 +531,8 @@ double probe_local_duration(const std::wstring& path)
             if (wav.sampleRate) sec = (double)wav.totalPCMFrameCount / wav.sampleRate;
             drwav_uninit(&wav);
         }
+    } else if (ends(L".opus") || (ends(L".ogg") && is_opus_file(path))) {
+        sec = opus_length_seconds(path);
     } else if (ends(L".ogg")) {
         if (FILE* fp = fm_wfopen_shared(path.c_str())) {
             int err = 0;
@@ -869,6 +957,7 @@ bool level_measure_song(const std::string& key, double* lufs, double* peak, cons
 void RadioEngine::start(LogFn log, std::vector<Station> stations, std::vector<std::wstring> local_files,
                         bool shuffle, int volume, int start_station)
 {
+    if (!g_file_log) g_file_log = log;
     log_ = log;
     stations_ = std::move(stations);
     if ((int)stations_.size() > kMaxStations) stations_.resize(kMaxStations);

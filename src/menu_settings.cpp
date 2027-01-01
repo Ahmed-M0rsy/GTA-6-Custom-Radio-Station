@@ -85,7 +85,8 @@ bool valid(const Field &f, const std::string &v) {
         do {
             auto b = s.find('+', a);
             if (!oneof(s.substr(a, b == s.npos ? b : b - a), "RB|LB|A|B|X|Y|UP|DOWN|LEFT|RIGHT|BACK|START|LS|RS|CROSS|"
-                                                             "CIRCLE|SQUARE|TRIANGLE|L1|R1|CREATE|SHARE|OPTIONS|L3|R3"))
+                                                             "CIRCLE|SQUARE|TRIANGLE|L1|R1|CREATE|SHARE|OPTIONS|L3|R3|"
+                                                             "P1|P2|P3|P4|R4|PR|L4|PL|MISC1|MISC2|MISC3|MISC4|MISC5|MISC6"))
                 return false;
             if (b == s.npos)
                 break;
@@ -216,7 +217,9 @@ std::string link_url(const std::string &line) {
     if (b == url.npos || b + 1 == url.size() ||
         !oneof(lower(url.substr(a, b - a)),
                "youtube.com|www.youtube.com|music.youtube.com|m.youtube.com|youtu.be|www.youtu.be|"
-               "soundcloud.com|www.soundcloud.com|m.soundcloud.com|on.soundcloud.com"))
+               "soundcloud.com|www.soundcloud.com|m.soundcloud.com|on.soundcloud.com|"
+               "bilibili.com|www.bilibili.com|m.bilibili.com|space.bilibili.com|b23.tv|"
+               "music.163.com|y.music.163.com"))
         return {};
     if (url.find_first_of("\\\"'<>|") != url.npos ||
         std::any_of(url.begin(), url.end(), [](unsigned char c) { return c < 32; }))
@@ -250,6 +253,27 @@ std::string youtube_identity(const std::string &url) {
         while (p.size()>1 && p.back()=='/') p.pop_back();
         if (p.size()<2) return {};
         return (host=="on.soundcloud.com" ? "https://on.soundcloud.com" : "https://soundcloud.com")+p;
+    }
+    // Bilibili (#191): a video (all its parts), a short link, or a collection on a channel's page.
+    if (host.ends_with("bilibili.com") || host=="b23.tv") {
+        auto p=path;
+        while (p.size()>1 && p.back()=='/') p.pop_back();
+        if (p.size()<2) return {};
+        if (host=="space.bilibili.com") return "https://space.bilibili.com"+p+(query==tail.npos ? std::string{} : tail.substr(query));
+        return (host=="b23.tv" ? "https://b23.tv" : "https://www.bilibili.com")+p;
+    }
+    // NetEase Cloud Music (#191): a playlist, song, album or artist by its number, wherever the link puts it
+    // (music.163.com/#/playlist?id=, /playlist?id=, y.music.163.com/m/playlist?id=).
+    if (host.ends_with("music.163.com")) {
+        const auto rest=url.substr(slash);
+        for (const char* kind : {"playlist","song","album","artist"}) {
+            const auto at=rest.find(std::string(kind)+"?id=");
+            if (at==rest.npos) continue;
+            const auto from=at+std::string(kind).size()+4;
+            const auto n=rest.substr(from,rest.find_first_not_of("0123456789",from)-from);
+            if (!n.empty()) return "https://music.163.com/"+std::string(kind)+"?id="+n;
+        }
+        return {};
     }
     const bool short_host=host=="youtu.be" || host=="www.youtu.be";
     const bool deep=path.starts_with("/shorts/") || path.starts_with("/embed/") || path.starts_with("/live/");

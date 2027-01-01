@@ -8,6 +8,8 @@
 #include <MinHook.h>
 #include <array>
 #include <cstring>
+#include <cwctype>
+#include <string>
 #include <atomic>
 #include <vector>
 #include "menu_shared_pause.hpp"
@@ -182,6 +184,36 @@ extern "C" bool cr_native_relay(uintptr_t at) noexcept {
         if(!VirtualQuery(reinterpret_cast<const void*>(to),&mi,sizeof mi) || mi.State!=MEM_COMMIT)return false;
         const DWORD exec=PAGE_EXECUTE|PAGE_EXECUTE_READ|PAGE_EXECUTE_READWRITE|PAGE_EXECUTE_WRITECOPY;
         return (mi.Protect&exec)!=0;
+    }__except(EXCEPTION_EXECUTE_HANDLER){
+        return false;
+    }
+}
+// A pause-menu pointer slot that leads into the runner's own code instead of the game's function: the "native engine"
+// runners (VIctoryBogdy 3.3+, Clancy, Tequila native) put their native version of the function there (#196). The radio
+// takes the slot and calls on to theirs. Not when the slot leads into another mod (.asi) or VISE: their page is theirs.
+// name gets the module's file name (UTF-8) for the log.
+extern "C" bool cr_runner_slot(uintptr_t to, char* name, size_t cap) noexcept {
+    if(cap)name[0]=0;
+    __try{
+        MEMORY_BASIC_INFORMATION mi{};
+        if(!to || !VirtualQuery(reinterpret_cast<const void*>(to),&mi,sizeof mi) || mi.State!=MEM_COMMIT)return false;
+        const DWORD exec=PAGE_EXECUTE|PAGE_EXECUTE_READ|PAGE_EXECUTE_READWRITE|PAGE_EXECUTE_WRITECOPY;
+        if(!(mi.Protect&exec) || (mi.Protect&(PAGE_GUARD|PAGE_NOACCESS)))return false;
+        HMODULE module=nullptr;
+        wchar_t path[1024]{};
+        if(!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS|GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                               reinterpret_cast<const wchar_t*>(to),&module) ||
+           !GetModuleFileNameW(module,path,DWORD(std::size(path)-1)))return false;
+        if(module==GetModuleHandleW(nullptr))return false;   // the game itself: another function of it
+        std::wstring file=path;
+        file=file.substr(file.find_last_of(L"\\/")+1);
+        std::wstring low=file;
+        for(auto& c:low)c=(wchar_t)towlower(c);
+        if(low.size()>=4 && low.compare(low.size()-4,4,L".asi")==0)return false;
+        if(low.rfind(L"vise",0)==0 || low.find(L"kerosene")!=std::wstring::npos)return false;
+        if(cap)WideCharToMultiByte(CP_UTF8,0,file.c_str(),-1,name,int(cap)-1,nullptr,nullptr);
+        if(cap)name[cap-1]=0;
+        return true;
     }__except(EXCEPTION_EXECUTE_HANDLER){
         return false;
     }

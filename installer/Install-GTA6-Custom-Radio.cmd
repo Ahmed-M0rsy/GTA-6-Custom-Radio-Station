@@ -10,6 +10,7 @@ set "GTA6CR_ARG4=%~4"
 set "GTA6CR_NONINTERACTIVE=0"
 if /I "%~1"=="/install" set "GTA6CR_NONINTERACTIVE=1"
 if /I "%~1"=="/uninstall" set "GTA6CR_NONINTERACTIVE=1"
+if /I "%~1"=="/viseonly" set "GTA6CR_NONINTERACTIVE=1"
 if /I "%~1"=="/help" set "GTA6CR_NONINTERACTIVE=1"
 if "%~1"=="/?" set "GTA6CR_NONINTERACTIVE=1"
 set "PS_EXE=%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe"
@@ -34,7 +35,8 @@ exit /b %GTA6CR_EXIT%
 #  - Installs or updates GTA6 Custom Radio (kunaiss/GTA-6-Custom-Radio-Station) from the accompanying ZIP or, for the standalone installer, its latest release.
 #    Your settings (radio.ini), YouTube links, music, logo and cache are never overwritten.
 # Usage: double-click for the menu, drag your runner folder onto this file, or
-#        Install-GTA6-Custom-Radio.cmd /install "<runner folder>" [/skipvise | /kerosene]  |  /uninstall "<runner folder>"  |  /help
+#        Install-GTA6-Custom-Radio.cmd /install "<runner folder>" [/skipvise | /kerosene]  |  /viseonly "<runner folder>"  |
+#        /uninstall "<runner folder>"  |  /help
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'   # Invoke-WebRequest is many times faster without the progress bar
@@ -385,6 +387,7 @@ function Select-ViseMode($state, [switch]$SkipVise) {
     if (!$Interactive) { return 'install' }
     Write-Host '    [1] Install or update VISE and Custom Radio'
     Write-Host '    [2] Install or update Custom Radio only (leave VISE and its settings alone)'
+    Write-Host '    [3] Update VISE only (leave Custom Radio as it is)'
     Write-Host '    [0] Cancel'
     $default = if ($state.Present) { '2' } else { '1' }
     while ($true) {
@@ -396,7 +399,8 @@ function Select-ViseMode($state, [switch]$SkipVise) {
             '0' { return 'cancel' }
             '1' { return 'install' }
             '2' { return 'keep' }
-            default { Write-Warn 'Please type 1, 2 or 0.' }
+            '3' { return 'viseonly' }
+            default { Write-Warn 'Please type 1, 2, 3 or 0.' }
         }
     }
 }
@@ -763,6 +767,30 @@ function Install-Mod([string]$dir, [string]$profilePath) {
     return $true
 }
 
+# VISE only (issue #187): for PCs where Windows won't let VISE's own download run. The radio's files stay as they are.
+function Invoke-ViseOnly([string]$preselected) {
+    Show-Banner
+    $dir = $null
+    if ($preselected) { $dir = Resolve-RunnerDir $preselected } else { $dir = Select-RunnerFolder }
+    if (-not $dir) { Write-Warn 'Cancelled.'; return 1 }
+    if (-not (Test-Path -LiteralPath $dir -PathType Container)) { Write-Err "Folder not found: $dir"; return 1 }
+    Write-Host ''
+    Write-Host "  Updating VISE in: $dir" -ForegroundColor White
+    $layout = Get-RadioLayout $dir
+    if ($layout.Integrated -or $layout.Incomplete) {
+        Write-Err 'This runner has its own script host built in: update the runner itself instead.'
+        return 1
+    }
+    if (-not (Wait-RunnerClosed $dir)) { return 3 }
+    $state = Get-ViseState $dir
+    if (-not (Install-Vise $dir $state)) { Write-Err 'VISE could not be updated.'; return 1 }
+    Set-ViseOverlay $dir
+    Repair-ViseLoader $dir
+    Write-Host ''
+    Write-Ok 'VISE is up to date. Custom Radio was left as it is.'
+    return 0
+}
+
 function Invoke-Install([string]$preselected, [switch]$SkipVise, [switch]$Kerosene) {
     Show-Banner
     $dir = $null
@@ -778,6 +806,14 @@ function Invoke-Install([string]$preselected, [switch]$SkipVise, [switch]$Kerose
         $state = Get-ViseState $dir
         $mode = Select-ViseMode $state -SkipVise:$SkipVise
         if ($mode -eq 'cancel') { Write-Info 'Cancelled. No files changed.'; return 1 }
+        if ($mode -eq 'viseonly') {
+            if (-not (Install-Vise $dir $state)) { Write-Err 'VISE could not be updated.'; return 1 }
+            Set-ViseOverlay $dir
+            Repair-ViseLoader $dir
+            Write-Host ''
+            Write-Ok 'VISE is up to date. Custom Radio was left as it is.'
+            return 0
+        }
     }
     if (!(Test-RadioLayout $layout -KeepVise:($mode -eq 'keep'))) { return 1 }
     if ($mode -eq 'keep') {
@@ -803,7 +839,7 @@ function Invoke-Install([string]$preselected, [switch]$SkipVise, [switch]$Kerose
     Write-Ok 'All done.'
     Write-Host ''
     Write-Host '  Next:' -ForegroundColor White
-    Write-Host "    1. Put your music (MP3, FLAC, WAV, OGG, MP4, M4A) in:  $data\music" -ForegroundColor Gray
+    Write-Host "    1. Put your music (MP3, FLAC, WAV, OGG, Opus, MP4, M4A) in:  $data\music" -ForegroundColor Gray
     Write-Host "    2. Optional: YouTube / YouTube Music links in $data\youtube.txt" -ForegroundColor Gray
     if ($mode -eq 'keep' -and !$state.Complete) {
         Write-Warn 'Install a compatible VISE runtime before starting the game.'
@@ -869,6 +905,7 @@ function Show-Usage {
     Write-Host '  Install-GTA6-Custom-Radio.cmd /install "<runner folder>"    install/update the mod and VISE without questions'
     Write-Host '  Install-GTA6-Custom-Radio.cmd /install "<runner folder>" /skipvise    radio only, leave VISE unchanged'
     Write-Host '  Install-GTA6-Custom-Radio.cmd /install "<runner folder>" /kerosene    also install Kerosene through VISE'
+    Write-Host '  Install-GTA6-Custom-Radio.cmd /viseonly "<runner folder>"  update VISE only, leave the radio as it is'
     Write-Host '  Install-GTA6-Custom-Radio.cmd /uninstall "<runner folder>"  remove the mod (keeps your music and settings)'
     Write-Host 'Exit codes: 0 = OK, 1 = error, 3 = the game is running, 4 = nothing to uninstall'
 }
@@ -892,6 +929,11 @@ try {
                 exit (Invoke-Install $arg2 -SkipVise:($arg3 -eq '/skipvise') -Kerosene:($arg3 -eq '/kerosene'))
             }
             '^(/|--?)uninstall$' { if ($arg2 -eq '') { Show-Usage; exit 1 }; exit (Invoke-Uninstall $arg2) }
+            '^(/|--?)viseonly$' {
+                if (!$arg2 -or $arg2.StartsWith('/')) { Show-Usage; exit 1 }
+                $Interactive = $false
+                exit (Invoke-ViseOnly $arg2)
+            }
             '^(/\?|/help|--?help|-h)$' { Show-Usage; exit 0 }
             default {
                 if ($arg2 -or $arg1.StartsWith('/') -or $arg1.StartsWith('-')) { Show-Usage; exit 1 }
@@ -910,17 +952,19 @@ try {
         Write-Host '    [2] Uninstall GTA6 Custom Radio          (keeps your music, settings and VISE)' -ForegroundColor Yellow
         Write-Host '    [3] Open GTA6 Custom Radio on GitHub     (README, releases)' -ForegroundColor Cyan
         Write-Host '    [4] Report a problem                     (GitHub issues)' -ForegroundColor Cyan
+        Write-Host '    [5] Update VISE only                     (leaves Custom Radio as it is)' -ForegroundColor Green
         Write-Host '    [0] Exit' -ForegroundColor DarkGray
         Write-Host ''
-        $choice = Read-PromptLine '  Select an option [1-4, 0 to exit]'
+        $choice = Read-PromptLine '  Select an option [1-5, 0 to exit]'
         if ($null -eq $choice) { break }
         switch ($choice.Trim()) {
             '1' { [void](Invoke-Install $null); Wait-ForEnter }
             '2' { [void](Invoke-Uninstall $null); Wait-ForEnter }
             '3' { Open-Url $MOD_PAGE; Start-Sleep -Milliseconds 800 }
             '4' { Open-Url $MOD_ISSUES; Start-Sleep -Milliseconds 800 }
+            '5' { [void](Invoke-ViseOnly $null); Wait-ForEnter }
             '0' { exit 0 }
-            default { Write-Warn "Please type 1, 2, 3, 4 or 0."; Start-Sleep -Milliseconds 900 }
+            default { Write-Warn "Please type 1, 2, 3, 4, 5 or 0."; Start-Sleep -Milliseconds 900 }
         }
     }
     exit 0

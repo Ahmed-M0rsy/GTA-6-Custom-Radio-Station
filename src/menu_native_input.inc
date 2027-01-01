@@ -5,7 +5,7 @@ static fm::menu::NativePane native_panel;
 struct NativeEditorInput {
     bool wait=true;
     ULONGLONG erase_at=0;
-    WORD collected=0;
+    uint32_t collected=0;
     std::array<BYTE,256> old{};
     void reset(){wait=true;erase_at=0;collected=0;old={};}
     bool erase_key(bool down,bool first,ULONGLONG now){
@@ -50,7 +50,8 @@ struct NativeEditorInput {
             collected|=g_pad_now;
             if(!g_pad_now && collected){
                 std::string s;
-                for(auto name:{"L1","R1","CREATE","OPTIONS","L3","R3","UP","DOWN","LEFT","RIGHT","CROSS","CIRCLE","SQUARE","TRIANGLE"})
+                for(auto name:{"L1","R1","CREATE","OPTIONS","L3","R3","UP","DOWN","LEFT","RIGHT","CROSS","CIRCLE","SQUARE","TRIANGLE",
+                              "P1","P2","P3","P4","MISC1","MISC2","MISC3","MISC4","MISC5","MISC6"})
                     if(collected & parse_pad(name))s+=(s.empty()?"":"+")+std::string(name);
                 changed=p.input(s,false,true);reset();
             }

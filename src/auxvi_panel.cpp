@@ -191,7 +191,7 @@ const Folder* find_folder(const Folders& folders, const std::string& id)
 std::string cover_of(int kind, const YtTrack& t)
 {
     if (kind != AUXVI_YOUTUBE) return "s:" + t.id;
-    return soundcloud_track(t.id) ? std::string{} : "y:" + t.id;
+    return other_site_track(t.id) ? std::string{} : "y:" + t.id;
 }
 
 // Songs as the panel takes them; the texts live here until it has them.
@@ -548,7 +548,7 @@ std::vector<PanelAsk> panel_tick(const PanelTick& t)
     }
     if (t.art) cover = "a:" + std::to_string(reinterpret_cast<size_t>(t.art.get()));
     else if (song.find_first_of("\\/") != std::string::npos) cover = "f:" + song;   // a file of the music folder
-    else if (!song.empty()) cover = server_songs(song) ? "s:" + song : soundcloud_track(song) ? std::string{} : "y:" + song;
+    else if (!song.empty()) cover = server_songs(song) ? "s:" + song : other_site_track(song) ? std::string{} : "y:" + song;
     else if (!t.file.empty()) cover = "f:" + utf8(t.file);
     if (const Folder* f = find_folder(folders, "local:" + utf8(folder_of(t.song)))) source = f->name;   // which folder
 

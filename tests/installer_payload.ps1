@@ -327,6 +327,20 @@ try {
             !(Test-Path "$twice\plugins\Kerosene.asi") -or
             !(Get-ChildItem "$twice\Kerosene-backup" -Recurse -Filter 'Kerosene.asi')) { throw 'Kerosene leftovers not moved' }
         Write-Output 'PASS Kerosene: off by default, /kerosene passed on, VISE loader put back after Kerosene''s own installer'
+        # VISE only (issue #187): VISE is updated, the radio's files are not touched.
+        $steps.Clear()
+        function Install-Mod($target, $data) { [void]$steps.Add('mod'); return $true }
+        if ((Invoke-ViseOnly $bin) -ne 0 -or ($steps -join ',') -ne 'vise kerosene=False,overlay') {
+            throw "VISE-only update did other things: $($steps -join ',')"
+        }
+        $steps.Clear()
+        $Interactive = $true
+        $answers.Enqueue('3')
+        if ((Invoke-Install $bin) -ne 0 -or ($steps -join ',') -ne 'vise kerosene=False,overlay') {
+            throw "Menu choice 3 (VISE only) did other things: $($steps -join ',')"
+        }
+        $Interactive = $false
+        Write-Output 'PASS VISE only: VISE updated, the radio left as it is'
     }
     foreach ($case in 'profiles-only','data-only','empty','wrong-type','no-host','local-build') {
         $top = Join-Path $root $case
