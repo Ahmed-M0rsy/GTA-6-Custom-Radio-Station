@@ -37,7 +37,7 @@ struct SharedPause {
         return model.apply(req.index,value,req.token);
     }
 
-    bool tick(menu::NativePane& model,const menu::Actions& actions,bool paused,bool focused){
+    bool tick(menu::NativePane& model,const menu::Actions& actions,bool paused,bool focused,HWND game=GetForegroundWindow()){
         Request req;
         {
             std::lock_guard lock(mu);
@@ -52,7 +52,6 @@ struct SharedPause {
             return open=false;
         }
         if(focused && !ui.joinable()){
-            HWND game=GetForegroundWindow();
             DWORD pid=0;GetWindowThreadProcessId(game,&pid);
             if(!game || pid!=GetCurrentProcessId())return false;
             stopping=false;
@@ -128,7 +127,10 @@ private:
             req.index=unsigned(i);req.token=view[i].token;
         }
         std::lock_guard lock(mu);
-        if(visible && pending.action==none && rendered==revision)pending=req;
+        // A tab isn't one of the rows, so a refresh in between doesn't matter to it.
+        if(action==tab){
+            if(visible && (pending.action==tab || (pending.action==none && req.index!=current)))pending=req;
+        }else if(visible && pending.action==none && rendered==revision)pending=req;
     }
     static LRESULT CALLBACK proc(HWND h,UINT m,WPARAM w,LPARAM l){
         auto self=reinterpret_cast<SharedPause*>(GetWindowLongPtrW(h,GWLP_USERDATA));
@@ -144,7 +146,8 @@ private:
                 if(HIWORD(w)==LBN_SELCHANGE)self->detail();
                 if(HIWORD(w)==LBN_DBLCLK)self->send(select);
             }else if(HWND(l)==self->tabs){
-                if(HIWORD(w)==CBN_SELCHANGE)self->send(tab);
+                // Closing the list too: the page is always the one it shows.
+                if(HIWORD(w)==CBN_SELCHANGE || HIWORD(w)==CBN_CLOSEUP)self->send(tab);
             }else if(HIWORD(w)==BN_CLICKED && LOWORD(w)>=launch && LOWORD(w)<=back)
                 self->send(Command(LOWORD(w)));
             return 0;
@@ -165,7 +168,10 @@ private:
             if(show && changed){view=snapshot;rendered=revision;}
         }
         if(!show || IsIconic(game)){
-            if(IsWindowVisible(panel))ShowWindow(panel,SW_HIDE);
+            if(IsWindowVisible(panel)){
+                SendMessageW(tabs,CB_SHOWDROPDOWN,FALSE,0);   // its list is a window of its own
+                ShowWindow(panel,SW_HIDE);
+            }
             return;
         }
         const bool entering=!full && large;
@@ -175,7 +181,7 @@ private:
             for(HWND c=GetWindow(panel,GW_CHILD);c;c=GetWindow(c,GW_HWNDNEXT))
                 ShowWindow(c,((GetDlgCtrlID(c)==launch)!=full)?SW_SHOWNA:SW_HIDE);
             if(full){
-                SendMessageW(tabs,CB_SETCURSEL,t,0);
+                if(!SendMessageW(tabs,CB_GETDROPPEDSTATE,0,0))SendMessageW(tabs,CB_SETCURSEL,t,0);   // not while you pick
                 SendMessageW(list,WM_SETREDRAW,FALSE,0);
                 SendMessageW(list,LB_RESETCONTENT,0,0);
                 editing=!view.empty() && (view.back().flags&(Row::typing|Row::recording));
@@ -261,7 +267,8 @@ private:
         button(reset,rst.c_str(),213,130);button(all,rst_tab.c_str(),349,122);button(back,bk.c_str(),477,147);
         while(!stopping && IsWindow(game) && IsWindow(panel)){
             MSG msg{};
-            while(PeekMessageW(&msg,panel,0,0,PM_REMOVE)){
+            // Every window of this thread: the open tab list isn't a child of the panel, and its clicks were never read.
+            while(PeekMessageW(&msg,nullptr,0,0,PM_REMOVE)){
                 if(msg.message==WM_KEYDOWN && msg.hwnd==list && full && !editing &&
                    (msg.wParam==VK_RETURN || msg.wParam==VK_LEFT || msg.wParam==VK_RIGHT)){
                     send(msg.wParam==VK_RETURN?select:msg.wParam==VK_LEFT?less:more);continue;
