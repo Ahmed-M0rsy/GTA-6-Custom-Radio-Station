@@ -267,9 +267,12 @@ bool list_songs(Job& job)
 // between two bars.
 bool youtube_cover(const std::string& id, int side, std::vector<uint8_t>& rgba)
 {
-    if (id.empty() || id.size() > 16 || id.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_") != std::string::npos)
+    const bool other = other_site_track(id);   // its picture is the one yt-dlp saved with the song (#191)
+    if (id.empty() || (!other && id.size() > 16) ||
+        id.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_") != std::string::npos)
         return false;
     const std::wstring file = g_covers_dir + L"\\" + server::widen(id) + L".jpg";
+    if (other) return GetFileAttributesW(file.c_str()) != INVALID_FILE_ATTRIBUTES && cover_square_picture(file, side, 1.0f, rgba);
     if (GetFileAttributesW(file.c_str()) == INVALID_FILE_ATTRIBUTES) {
         static uint64_t offline_until = 0;   // no answer: the other covers don't wait for the same again
         if (GetTickCount64() < offline_until) return false;

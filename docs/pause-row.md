@@ -5,6 +5,7 @@ screen, focus, layout, animations, Back, scrolling and device prompts.
 The ordinary Settings row still leads to the game's preferences.
 
 If another settings provider owns the same screen, the radio leaves it alone.
+`radio.log` then names who changed the game's function (`native radio: settings rows now ...`).
 With only a label conflict it can still use the native page. When the page
 itself is occupied, **pause the game and click Custom Radio Settings at
 the lower left**. This compatibility panel uses Windows controls and the

@@ -7,6 +7,7 @@
 
 #include <array>
 #include <atomic>
+#include <condition_variable>
 #include <cstdint>
 #include <deque>
 #include <memory>
@@ -50,6 +51,7 @@ struct NowPlaying {
     double pos_s = 0, len_s = 0;   // position / length of the current song in seconds (0 = unknown)
     std::wstring file;    // the file the sound comes from (empty for streams and streaming apps)
     std::shared_ptr<const std::vector<uint8_t>> art;   // encoded cover picture from the streaming app, if any
+    bool player_prompt = false;   // the player is missing or has no song loaded
 };
 
 class RadioEngine {
@@ -176,12 +178,18 @@ public:
 
 private:
     void worker();
+    void wake();
+    void wait_ms(int ms, uint64_t& seen);
     void publish_title(const std::string& text, const std::string& song, const std::string& artist,
-                       const std::wstring& file = {}, std::shared_ptr<const std::vector<uint8_t>> art = {});
+                       const std::wstring& file = {}, std::shared_ptr<const std::vector<uint8_t>> art = {},
+                       bool player_prompt = false);
 
     mutable std::mutex title_mx_;
     NowPlaying np_;
     std::atomic<unsigned> title_seq_{0};
+    std::mutex wake_mu_;
+    std::condition_variable wake_cv_;
+    uint64_t wake_seq_ = 0;
 
     LogFn log_ = nullptr;
     // Room for kMaxStations is reserved at start, so adding one never moves the others: readers on

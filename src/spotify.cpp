@@ -16,6 +16,7 @@
 #include <shellapi.h>
 #include <propsys.h>
 #include <tlhelp32.h>
+#include <initializer_list>
 #include <winreg.h>
 
 #include <winrt/Windows.Foundation.h>
@@ -110,7 +111,7 @@ bool is_browser(const std::wstring& aumid)
 std::vector<std::wstring> mixer_names(const std::wstring& aumid)
 {
     const std::wstring a = lower(aumid);
-    if (is_spotify_app(a)) return {L"spotify.exe", L"spotifast.exe"};
+    if (is_spotify_app(a)) return {L"spotify.exe", L"spotifast.exe", L"soloist.exe"};
     if (is_tidal_app(a)) return {L"tidalplayer.exe", L"tidal.exe"};   // TIDAL renders its audio in TIDALPlayer.exe
     if (apple_is_app(a)) return apple_mixer_names();
     if (a.find(L"msedge") != std::wstring::npos) return {L"msedge.exe"};
@@ -377,6 +378,20 @@ GlobalSystemMediaTransportControlsSession pick(GlobalSystemMediaTransportControl
     return app ? app : browser;
 }
 
+// Whether one of these programs is running.
+bool process_running(std::initializer_list<const wchar_t*> exes)
+{
+    bool found = false;
+    if (HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0); snap != INVALID_HANDLE_VALUE) {
+        PROCESSENTRY32W pe{sizeof pe};
+        for (BOOL ok = Process32FirstW(snap, &pe); ok && !found; ok = Process32NextW(snap, &pe))
+            for (const wchar_t* e : exes)
+                if (!_wcsicmp(pe.szExeFile, e)) { found = true; break; }
+        CloseHandle(snap);
+    }
+    return found;
+}
+
 void launch_app(int target)
 {
     if (target == 1) ShellExecuteW(nullptr, L"open", L"spotify:", nullptr, nullptr, SW_SHOWMINNOACTIVE);
@@ -556,7 +571,8 @@ void run()
     int rep_left = 0;
     unsigned rep_song = 0;
     ULONGLONG rep_jump_at = 0;
-    bool launched = false, logged_none = false;
+    bool launched = false, logged_none = false, logged_hidden = false;
+    ULONGLONG none_since = 0;   // since when no player of the source is seen
     float applied_vol = -1.f;
     ULONGLONG vol_check_at = 0;   // when to look at the player's sound streams again
     bool told_new_stream = false;
@@ -613,7 +629,8 @@ void run()
             had_native_mixer = false;
             mixer_deadline = 0;
             cur_target = target;
-            launched = logged_none = false;
+            launched = logged_none = logged_hidden = false;
+            none_since = 0;
             applied_vol = -1.f;
             unmute_next = target != 0;   // picked as the source: a player muted in the mixer gets unmuted
             last_play = -1;
@@ -678,8 +695,18 @@ void run()
             }
             if (!logged_none) {
                 logged_none = true;
+                none_since = GetTickCount64();
                 L("media: no %s player is open (start the %s app, or play something in the web player)", kName[target],
                   kName[target]);
+            }
+            // Spotify runs but Windows has no player from it (#197): it only shows one after a song started in it, and
+            // not at all with its "Show desktop overlay when using media keys" setting off.
+            if (target == 1 && request.playing && !logged_hidden && none_since && GetTickCount64() - none_since > 15000 &&
+                process_running({L"Spotify.exe", L"spotifast.exe", L"soloist.exe"})) {
+                logged_hidden = true;
+                L("media: Spotify is running but Windows has no player from it: play a song in Spotify once, and turn on "
+                  "Settings > Display > \"Show desktop overlay when using media keys\" in Spotify (with it off, Spotify "
+                  "hides its player from Windows)");
             }
             if (SpotifySelection::should_launch(activation,request.playing != 0,launched) &&
                 activation==g_selection.current() && !g_quit) {
@@ -695,7 +722,8 @@ void run()
             last_key.clear();
             continue;
         }
-        logged_none = false;
+        logged_none = logged_hidden = false;
+        none_since = 0;
         const std::wstring aumid{s.SourceAppUserModelId()};
         if (aumid != last_aumid) {
             // Switched to another player of the same app (e.g. app -> browser): restore the old one.

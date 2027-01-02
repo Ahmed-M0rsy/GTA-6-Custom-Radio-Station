@@ -3,6 +3,7 @@
 #include <vise.h>
 #include "../src/menu_vise_route.hpp"
 #include "../src/menu_vise_pause.hpp"
+#include "../src/menu_entry_owner.hpp"
 #include "../src/hud_font.hpp"
 #include <cmath>
 #include <cstdio>
@@ -109,7 +110,52 @@ int fonts(const std::filesystem::path& data){
     return 0;
 }
 
+// radio.log names who changed a function the settings page needs.
+int owner(){
+    using fm::pause_row::entry_owner;
+    auto* page=static_cast<unsigned char*>(VirtualAlloc(nullptr,0x2000,MEM_COMMIT|MEM_RESERVE,PAGE_EXECUTE_READWRITE));
+    REQUIRE(page);
+    constexpr unsigned char game[19]={0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x56,0x57,0x55,0x53,0x48,0x81,0xec,0xb8,1,0,0};
+    constexpr unsigned char abs[]={0xff,0x25,0,0,0,0};
+    const auto fn=reinterpret_cast<uintptr_t>(&handler);
+    const auto has=[&](const char* what){return entry_owner(page,game,sizeof game).find(what)!=std::string::npos;};
+    const auto near_jump=[&]{
+        std::memcpy(page,game,sizeof game);
+        page[0]=0xe9;
+        const int32_t d=0x1000-5;
+        std::memcpy(page+1,&d,4);
+    };
+    // A near jump, its stub, and the module behind it.
+    near_jump();
+    std::memcpy(page+0x1000,abs,6);
+    std::memcpy(page+0x1006,&fn,8);
+    REQUIRE(has("now E9 FB 0F 00 00 55 41") && has("a jump to gta6cr_vise_compat.exe+") && has("the rest is the game's own"));
+    page[18]=1;
+    REQUIRE(has("the rest differs too"));
+    // A stub of the hooker's own, with no module.
+    near_jump();
+    page[0x1000]=0xc3;
+    REQUIRE(has("outside any module"));
+    // Straight to the module, both ways.
+    std::memcpy(page,game,sizeof game);
+    std::memcpy(page,abs,6);
+    std::memcpy(page+6,&fn,8);
+    REQUIRE(has("a jump to gta6cr_vise_compat.exe+") && has("game's own"));
+    std::memcpy(page,game,sizeof game);
+    page[0]=0x48;page[1]=0xb8;std::memcpy(page+2,&fn,8);page[10]=0xff;page[11]=0xe0;
+    REQUIRE(has("a jump to gta6cr_vise_compat.exe+"));
+    // Other code, and a jump whose address can't be read.
+    std::memcpy(page,game,sizeof game);
+    page[4]=0x90;
+    REQUIRE(has("not a jump"));
+    page[0]=0xff;page[1]=0x25;page[2]=0;page[3]=0;page[4]=0;page[5]=0x40;
+    REQUIRE(has("not a jump"));
+    VirtualFree(page,0,MEM_RELEASE);
+    std::puts("PASS: a changed game function is named in the log with who changed it.");
+    return 0;
+}
+
 int wmain(int n,wchar_t** a){
     if(n<2){std::fputs("usage: gta6cr_vise_compat <radio data folder>\n",stderr);return 2;}
-    return route() || rows() || fonts(a[1]);
+    return route() || owner() || rows() || fonts(a[1]);
 }

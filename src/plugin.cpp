@@ -169,13 +169,13 @@ struct Config {
     int  key_toggle = 0, key_pause = VK_PAUSE, key_next = VK_NEXT, key_prev = VK_PRIOR;
     int  key_next_track = VK_END, key_prev_track = VK_HOME;
     int  key_vol_up = VK_OEM_PLUS, key_vol_down = VK_OEM_MINUS;
-    WORD pad_toggle = 0;   // not needed in wheel mode
-    WORD pad_pause = 0;
-    WORD pad_next_track = 0;
-    WORD pad_prev_track = 0;
-    WORD pad_next = 0;   // next music source (Local / YouTube links), any time; X on the open wheel does it too
-    WORD pad_prev = 0;
-    WORD pad_vol_up = 0, pad_vol_down = 0, pad_shuffle = 0, pad_repeat = 0;
+    uint32_t pad_toggle = 0;   // not needed in wheel mode
+    uint32_t pad_pause = 0;
+    uint32_t pad_next_track = 0;
+    uint32_t pad_prev_track = 0;
+    uint32_t pad_next = 0;   // next music source (Local / YouTube links), any time; X on the open wheel does it too
+    uint32_t pad_prev = 0;
+    uint32_t pad_vol_up = 0, pad_vol_down = 0, pad_shuffle = 0, pad_repeat = 0;
     int  scrub_step = 5;                              // seconds per step
     int  key_scrub_fwd = 'O', key_scrub_back = 'U';
     int  key_shuffle = 0, key_repeat = 0;
@@ -202,14 +202,14 @@ struct Config {
     bool wheel_volume = true;                         // Y/B on the open radio wheel = volume
     bool show_controls = true;                        // controls box in the bottom-left while the wheel is open
     int button_names = 0;                             // 0 = from the controller in use, 1 = PlayStation, 2 = Xbox
-    WORD pad_wheel_vol_up = XINPUT_GAMEPAD_Y, pad_wheel_vol_down = XINPUT_GAMEPAD_B;
-    WORD pad_wheel_source = XINPUT_GAMEPAD_X;          // next music source while the wheel is open
-    WORD pad_wheel_next_track = XINPUT_GAMEPAD_DPAD_UP;
-    WORD pad_wheel_prev_track = XINPUT_GAMEPAD_DPAD_DOWN;
+    uint32_t pad_wheel_vol_up = XINPUT_GAMEPAD_Y, pad_wheel_vol_down = XINPUT_GAMEPAD_B;
+    uint32_t pad_wheel_source = XINPUT_GAMEPAD_X;          // next music source while the wheel is open
+    uint32_t pad_wheel_next_track = XINPUT_GAMEPAD_DPAD_UP;
+    uint32_t pad_wheel_prev_track = XINPUT_GAMEPAD_DPAD_DOWN;
     // Held on the open wheel: play / pause, next / previous source. A hold button may also be a
     // wheel song button; its tap then skips the song on release (wheel_hold.hpp).
-    WORD pad_wheel_pause = 0, pad_wheel_hold_next_source = 0, pad_wheel_hold_prev_source = 0;
-    WORD pad_wheel_hold_repeat = XINPUT_GAMEPAD_RIGHT_THUMB;   // hold R3 on the open wheel: repeat the song playing
+    uint32_t pad_wheel_pause = 0, pad_wheel_hold_next_source = 0, pad_wheel_hold_prev_source = 0;
+    uint32_t pad_wheel_hold_repeat = XINPUT_GAMEPAD_RIGHT_THUMB;   // hold R3 on the open wheel: repeat the song playing
     float pause_hold_seconds = 2.0f, repeat_hold_seconds = 2.0f, source_hold_seconds = 4.0f;   // 0 = on press
     // controls_preset, for the controls box: 0 custom (keys and buttons), 1 keyboard (keys only),
     // 2 xbox / dualsense (buttons only), 3 auto (whichever was used last).
@@ -680,17 +680,25 @@ int parse_key(std::string v)
     return fm::menu::key_code(v);
 }
 
-WORD parse_pad(std::string v)
+// Buttons past the standard layout (#192), read through the runner's SDL3, in the bits above XInput's 16.
+constexpr uint32_t kPadP1 = 1u << 16;      // SDL right paddle 1 (Xbox Elite P1; 8BitDo R4; DualSense Edge right back)
+constexpr uint32_t kPadP2 = 1u << 17;      // SDL right paddle 2 (Elite P2; 8BitDo PR)
+constexpr uint32_t kPadP3 = 1u << 18;      // SDL left paddle 1 (Elite P3; 8BitDo L4; DualSense Edge left back)
+constexpr uint32_t kPadP4 = 1u << 19;      // SDL left paddle 2 (Elite P4; 8BitDo PL)
+constexpr uint32_t kPadMisc1 = 1u << 20;   // SDL misc 1 (Share / Capture / Mic), then misc 2-6 in the next bits
+constexpr uint32_t kPadExtra = 0x03FF0000u;
+
+uint32_t parse_pad(std::string v)
 {
     v = upper(trim(v));
-    WORD bits = 0;
+    uint32_t bits = 0;
     size_t pos = 0;
     while (pos <= v.size()) {
         size_t e = v.find('+', pos);
         if (e == std::string::npos) e = v.size();
         const std::string t = trim(v.substr(pos, e - pos));
         pos = e + 1;
-        struct { const char* n; WORD b; } names[] = {
+        struct { const char* n; uint32_t b; } names[] = {
             {"RB", XINPUT_GAMEPAD_RIGHT_SHOULDER}, {"LB", XINPUT_GAMEPAD_LEFT_SHOULDER},
             {"A", XINPUT_GAMEPAD_A}, {"B", XINPUT_GAMEPAD_B}, {"X", XINPUT_GAMEPAD_X}, {"Y", XINPUT_GAMEPAD_Y},
             {"UP", XINPUT_GAMEPAD_DPAD_UP}, {"DOWN", XINPUT_GAMEPAD_DPAD_DOWN},
@@ -702,6 +710,11 @@ WORD parse_pad(std::string v)
             {"TRIANGLE", XINPUT_GAMEPAD_Y}, {"L1", XINPUT_GAMEPAD_LEFT_SHOULDER}, {"R1", XINPUT_GAMEPAD_RIGHT_SHOULDER},
             {"CREATE", XINPUT_GAMEPAD_BACK}, {"SHARE", XINPUT_GAMEPAD_BACK}, {"OPTIONS", XINPUT_GAMEPAD_START},
             {"L3", XINPUT_GAMEPAD_LEFT_THUMB}, {"R3", XINPUT_GAMEPAD_RIGHT_THUMB},
+            // Back paddles and extra buttons (#192), as SDL names them, and the 8BitDo names for the same
+            {"P1", kPadP1}, {"P2", kPadP2}, {"P3", kPadP3}, {"P4", kPadP4},
+            {"R4", kPadP1}, {"PR", kPadP2}, {"L4", kPadP3}, {"PL", kPadP4},
+            {"MISC1", kPadMisc1}, {"MISC2", kPadMisc1 << 1}, {"MISC3", kPadMisc1 << 2}, {"MISC4", kPadMisc1 << 3},
+            {"MISC5", kPadMisc1 << 4}, {"MISC6", kPadMisc1 << 5},
         };
         for (auto& n : names)
             if (t == n.n) bits |= n.b;
@@ -1178,10 +1191,13 @@ std::string utf8_cut(const std::string& s, int max_chars)
 }
 
 const char kDefaultYoutube[] =
-    "# GTA6 Custom Radio - YouTube / YouTube Music / SoundCloud links\n"
+    "# GTA6 Custom Radio - YouTube / YouTube Music / SoundCloud / Bilibili / NetEase Cloud Music links\n"
     "#\n"
     "# One link per line: a playlist, an album or a single video. YouTube Music links work too, and so do\n"
     "# SoundCloud links: a track, a set (playlist), or an artist's tracks or likes page.\n"
+    "# Bilibili: a video (all its parts), a b23.tv link or a collection. NetEase Cloud Music: a playlist, album\n"
+    "# or song (music.163.com/#/playlist?id=...). For members' songs or better quality, put a cookies.txt\n"
+    "# (exported from your browser while signed in) in the tools folder.\n"
     "# Each link is a music source on the Custom station (switch with the source button shown in the\n"
     "# controls box while the radio wheel is open, or Page Down).\n"
     "# You can put a name before a link:\n"
@@ -1330,9 +1346,29 @@ std::vector<fm::Station> load_stations(const std::wstring& path)
     return out;
 }
 
+// Whether an Opus song is in this folder or below (up to 4 deep): those play through ffmpeg, from YouTube's tools,
+// so the tools are fetched at start then too (#194).
+bool has_opus_music(const std::wstring& folder, int depth = 0) {
+    WIN32_FIND_DATAW fd;
+    HANDLE h = FindFirstFileW((folder + L"\\*").c_str(), &fd);
+    if (h == INVALID_HANDLE_VALUE) return false;
+    bool found = false;
+    do {
+        const std::wstring name = fd.cFileName;
+        if (name == L"." || name == L"..") continue;
+        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
+            if (depth < 4 && !(fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)) found = has_opus_music(folder + L"\\" + name, depth + 1);
+        } else if (name.size() > 5 && _wcsicmp(name.c_str() + name.size() - 5, L".opus") == 0) {
+            found = true;
+        }
+    } while (!found && FindNextFileW(h, &fd));
+    FindClose(h);
+    return found;
+}
+
 bool playable_music_name(std::wstring name) {
     for (auto& c : name) c = (wchar_t)towlower(c);
-    for (const wchar_t* ext : {L".mp3",L".flac",L".wav",L".ogg",L".mp4",L".m4a",L".aac",L".wma"})
+    for (const wchar_t* ext : {L".mp3",L".flac",L".wav",L".ogg",L".opus",L".mp4",L".m4a",L".aac",L".wma"})
         if (name.size()>wcslen(ext) && name.ends_with(ext)) return true;
     return false;
 }
@@ -1518,8 +1554,8 @@ struct EdgeKeys {
     }
 };
 
-WORD g_pad_prev = 0;
-WORD g_pad_now = 0;
+uint32_t g_pad_prev = 0;
+uint32_t g_pad_now = 0;
 BYTE g_lt = 0, g_rt = 0;
 bool g_custom_live = false;            // in a vehicle, radio on, Custom tuned (last tick)
 std::atomic<bool> g_panel_check{false};   // the Cover library switch changed (menu): start / stop it on the next tick
@@ -1609,7 +1645,7 @@ struct PadPromptFamily {
     }
 } g_pad_prompts;
 
-WORD g_pad_raw = 0;              // the buttons as pressed; g_pad_now is without those that are the library's
+uint32_t g_pad_raw = 0;              // the buttons as pressed; g_pad_now is without those that are the library's
 int16_t g_pad_right[2] = {};     // the right stick (of the controller that pushes it furthest): right and up are more
 void pad_right(int x, int y)
 {
@@ -1643,6 +1679,7 @@ struct SdlPads {
     }
     FreeFn sdl_free = nullptr;
     bool tried = false, ok = false, told = false, ids_ready = false;
+    uint32_t told_extra = 0;   // extra buttons already named in the log
     std::vector<uint32_t> ids;
     unsigned long long ids_at = 0;
 
@@ -1662,7 +1699,7 @@ struct SdlPads {
     }
 
     // Buttons (XInput bits), triggers 0-255; *sony = a PlayStation pad. False when there's no SDL pad.
-    bool read(uint16_t& sony_buttons,uint16_t& xbox_buttons,uint8_t* lt,uint8_t* rt,bool& sony,bool& xbox)
+    bool read(uint16_t& sony_buttons,uint16_t& xbox_buttons,uint32_t& extra,uint8_t* lt,uint8_t* rt,bool& sony,bool& xbox)
     {
         if (!tried || (!ok && GetTickCount64() - ids_at > 5000)) {   // SDL3 may load after the plugin
             ids_at = GetTickCount64();
@@ -1699,6 +1736,19 @@ struct SdlPads {
             auto &buttons=ps ? sony_buttons : xbox_buttons;
             for (int i=0;i<15;++i)
                 if (kMap[i] && button(pad,i)) buttons|=kMap[i];
+            // Back paddles and extra buttons (#192): SDL 15 misc 1, 16-19 the paddles, 21-25 misc 2-6 (20 is the touchpad).
+            static const struct { int sdl; uint32_t bit; const char* name; } kExtra[] = {
+                {16, kPadP1, "P1"}, {18, kPadP2, "P2"}, {17, kPadP3, "P3"}, {19, kPadP4, "P4"}, {15, kPadMisc1, "MISC1"},
+                {21, kPadMisc1 << 1, "MISC2"}, {22, kPadMisc1 << 2, "MISC3"}, {23, kPadMisc1 << 3, "MISC4"},
+                {24, kPadMisc1 << 4, "MISC5"}, {25, kPadMisc1 << 5, "MISC6"}};
+            for (const auto& x : kExtra) {
+                if (!button(pad, x.sdl)) continue;
+                extra |= x.bit;
+                if (!(told_extra & x.bit)) {
+                    told_extra |= x.bit;
+                    logf("controller: extra button %s pressed (SDL button %d): bind it as %s", x.name, x.sdl, x.name);
+                }
+            }
             *lt = std::max<uint8_t>(*lt, (uint8_t)(std::max<int>(0, axis(pad, 4)) * 255 / 32767));
             *rt = std::max<uint8_t>(*rt, (uint8_t)(std::max<int>(0, axis(pad, 5)) * 255 / 32767));
             pad_right(axis(pad, 2), -axis(pad, 3));   // SDL has down as more
@@ -1719,7 +1769,7 @@ void poll_pad()
     read_pad();
     // After the reading: the library's hold applies again, so its buttons (A, B, the stick) are not the wheel's here.
     // (Under PanelPadAsItIs it gave them back as they are, and B was the library's and the wheel's volume down at once.)
-    g_pad_now = fm::panel_pad(g_pad_raw);
+    g_pad_now = fm::panel_pad(uint16_t(g_pad_raw)) | (g_pad_raw & kPadExtra);
 }
 
 void read_pad()
@@ -1757,11 +1807,12 @@ void read_pad()
     }
     // Controllers the runner reads with SDL3 (Larp 1.3+), where XInput sees none.
     uint8_t slt=0,srt=0;
-    if (g_sdl_pads.read(b,xb,&slt,&srt,g_pad_sony,g_pad_xinput)) {
+    uint32_t extra=0;
+    if (g_sdl_pads.read(b,xb,extra,&slt,&srt,g_pad_sony,g_pad_xinput)) {
         g_lt=std::max(g_lt,slt);
         g_rt=std::max(g_rt,srt);
     }
-    g_pad_raw=b|xb;
+    g_pad_raw=uint32_t(b|xb)|extra;
     g_pad_now=g_pad_raw;   // (poll_pad takes the library's buttons out, once this reading is done)
     g_pad_prompts.update(b,xb,g_pad_sony,g_pad_xinput);
 }
@@ -1773,7 +1824,7 @@ struct LastInput {
     bool keyboard = true, stick = false, trigger = false;
     DWORD kbm_time = 0;
     uint64_t kbm_ms = 0;
-    void update(bool focused, WORD pressed, bool stick_out, bool trigger_down, uint64_t now) {
+    void update(bool focused, uint32_t pressed, bool stick_out, bool trigger_down, uint64_t now) {
         LASTINPUTINFO li{sizeof li};
         if (GetLastInputInfo(&li) && li.dwTime != kbm_time) {
             const bool first = kbm_time == 0;
@@ -1791,7 +1842,7 @@ struct LastInput {
     }
 } g_last_input;
 
-bool pad_combo(WORD combo)
+bool pad_combo(uint32_t combo)
 {
     if (!combo) return false;
     return (g_pad_now & combo) == combo && (g_pad_prev & combo) != combo;
@@ -1809,11 +1860,11 @@ static bool playback_input_allowed(bool focused,bool paused,bool menu) {
 // apps or a menu. Repeating pad actions also need a release, not just an edge.
 struct PlaybackGate {
     bool enabled=false;
-    WORD blocked=0;
-    bool sample(bool allow,WORD pad) {
+    uint32_t blocked=0;
+    bool sample(bool allow,uint32_t pad) {
         const bool ready=enabled && allow;
         enabled=allow;
-        blocked=ready ? WORD(blocked & pad) : pad;
+        blocked=ready ? uint32_t(blocked & pad) : pad;
         return ready;
     }
 };
@@ -1903,7 +1954,7 @@ static bool pause_shares_repeat() {
 // tap, when you let go, so a hold for repeat doesn't pause. It also does the wheel's play / pause
 // when both are the same button: one press, one change (two made it pause and play again at once).
 static bool pad_pause_pressed(uint64_t now) {
-    const WORD c=g_cfg.pad_pause;
+    const uint32_t c=g_cfg.pad_pause;
     if(!c)return false;
     if(c!=g_cfg.pad_wheel_hold_repeat)return pad_combo(c);
     static fm::WheelHold tap;
@@ -1911,14 +1962,14 @@ static bool pad_pause_pressed(uint64_t now) {
     return tap.poll(c,true,true,ms,true,g_pad_now,now)==fm::WheelHold::tap;
 }
 // A wheel song button that is also a hold button skips on release instead (WheelHolds).
-static bool hold_shared(WORD chord) {
+static bool hold_shared(uint32_t chord) {
     return chord && (chord==g_cfg.pad_wheel_pause || chord==g_cfg.pad_wheel_hold_next_source ||
                      chord==g_cfg.pad_wheel_hold_prev_source || chord==g_cfg.pad_wheel_hold_repeat);
 }
 static int track_step(bool next,bool previous,bool custom_wheel,uint64_t seen,uint64_t now) {
     if(wheel_input_open(custom_wheel,seen,now)) {
-        constexpr WORD shoulders=XINPUT_GAMEPAD_LEFT_SHOULDER|XINPUT_GAMEPAD_RIGHT_SHOULDER;
-        auto pressed=[&](WORD chord) {
+        constexpr uint32_t shoulders=XINPUT_GAMEPAD_LEFT_SHOULDER|XINPUT_GAMEPAD_RIGHT_SHOULDER;
+        auto pressed=[&](uint32_t chord) {
             return !hold_shared(chord) && pad_combo(chord) && (g_pad_now & shoulders & ~chord)==0;
         };
         next=next || pressed(g_cfg.pad_wheel_next_track);
@@ -1931,18 +1982,18 @@ static int track_step(bool next,bool previous,bool custom_wheel,uint64_t seen,ui
 struct WheelHolds {
     fm::WheelHold next_song,prev_song,next_source,prev_source,pause,repeat;
     struct Fired {bool next_song=false,prev_song=false,next_source=false,prev_source=false,pause=false,repeat=false;};
-    Fired poll(bool open,WORD pad,uint64_t now) {
+    Fired poll(bool open,uint32_t pad,uint64_t now) {
         auto ms=[](float s){return uint64_t(std::lround(std::clamp(s,0.f,10.f)*1000));};
         const uint64_t source_ms=ms(g_cfg.source_hold_seconds),pause_ms=ms(g_cfg.pause_hold_seconds),
                        repeat_ms=ms(g_cfg.repeat_hold_seconds);
-        auto partner_ms=[&](WORD c){
+        auto partner_ms=[&](uint32_t c){
             return c==g_cfg.pad_wheel_hold_repeat?repeat_ms:c==g_cfg.pad_wheel_pause?pause_ms:source_ms;
         };
         using G=fm::WheelHold;
-        auto tap=[&](G& s,WORD c){
+        auto tap=[&](G& s,uint32_t c){
             return hold_shared(c) && s.poll(c,true,true,partner_ms(c),open,pad,now)==G::tap;
         };
-        auto held=[&](G& s,WORD c,uint64_t hold_ms){return s.poll(c,false,true,hold_ms,open,pad,now)==G::hold;};
+        auto held=[&](G& s,uint32_t c,uint64_t hold_ms){return s.poll(c,false,true,hold_ms,open,pad,now)==G::hold;};
         Fired f;
         f.next_song=tap(next_song,g_cfg.pad_wheel_next_track);
         f.prev_song=tap(prev_song,g_cfg.pad_wheel_prev_track);
@@ -2871,9 +2922,9 @@ bool xbox_names()
     return g_pad_prompts.xbox;
 }
 
-std::string pad_name(WORD w, bool xb)
+std::string pad_name(uint32_t w, bool xb)
 {
-    struct Name { WORD bit; const char* ps; const char* xb; };
+    struct Name { uint32_t bit; const char* ps; const char* xb; };
     static const Name kNames[] = {
         {XINPUT_GAMEPAD_LEFT_SHOULDER, "L1", "LB"},       {XINPUT_GAMEPAD_RIGHT_SHOULDER, "R1", "RB"},
         {XINPUT_GAMEPAD_BACK, "Create", "View"},          {XINPUT_GAMEPAD_START, "Options", "Menu"},
@@ -2882,6 +2933,9 @@ std::string pad_name(WORD w, bool xb)
         {XINPUT_GAMEPAD_DPAD_LEFT, "D-pad Left", "D-pad Left"}, {XINPUT_GAMEPAD_DPAD_RIGHT, "D-pad Right", "D-pad Right"},
         {XINPUT_GAMEPAD_A, "Cross", "A"}, {XINPUT_GAMEPAD_B, "Circle", "B"},
         {XINPUT_GAMEPAD_X, "Square", "X"}, {XINPUT_GAMEPAD_Y, "Triangle", "Y"},
+        {kPadP1, "P1", "P1"}, {kPadP2, "P2", "P2"}, {kPadP3, "P3", "P3"}, {kPadP4, "P4", "P4"},
+        {kPadMisc1, "Misc 1", "Misc 1"}, {kPadMisc1 << 1, "Misc 2", "Misc 2"}, {kPadMisc1 << 2, "Misc 3", "Misc 3"},
+        {kPadMisc1 << 3, "Misc 4", "Misc 4"}, {kPadMisc1 << 4, "Misc 5", "Misc 5"}, {kPadMisc1 << 5, "Misc 6", "Misc 6"},
     };
     std::string out;
     for (auto& n : kNames)
@@ -2889,7 +2943,7 @@ std::string pad_name(WORD w, bool xb)
     return out;
 }
 // Names for the controller in use (or the Controller icons setting).
-std::string pad_name(WORD w) { return pad_name(w, xbox_names()); }
+std::string pad_name(uint32_t w) { return pad_name(w, xbox_names()); }
 
 // Use the actual active bindings; the renderer chooses the corresponding glyphs.
 std::vector<fm::ControlHint> controls_list(bool in_car_custom, bool speaker = false, int sources = g_engine.visible_count())
@@ -2902,7 +2956,7 @@ std::vector<fm::ControlHint> controls_list(bool in_car_custom, bool speaker = fa
         if(device==2)key=0;
         if(key>0 || !buttons.empty())c.push_back({std::move(action),key>0?key_label(key):"",std::move(buttons)});
     };
-    auto either=[](WORD a,WORD b){
+    auto either=[](uint32_t a,uint32_t b){
         auto names=pad_name(a);
         if(b && b!=a)names+=(names.empty()?"":" / ")+pad_name(b);
         return names;
@@ -4464,7 +4518,7 @@ void list_logos_tick()
         if (!tracks || tracks->empty()) continue;   // its list isn't read yet
         const std::string id = (*tracks)[0].id;
         s_tried[x] = true;
-        if (id.empty() || id.size() > 16 ||
+        if (id.empty() || id.size() > 16 || fm::other_site_track(id) ||
             id.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_") != std::string::npos)
             continue;   // (a SoundCloud song or another kind of id: no YouTube picture)
         if (g_list_logo_thread.joinable()) g_list_logo_thread.join();   // finished (not busy): at once
@@ -4532,7 +4586,7 @@ void VISE_CALL on_tick(void*, double dt)
     }
     const bool focused = game_focused();
     poll_pad();
-    g_last_input.update(focused, WORD(g_pad_now & ~g_pad_prev), g_pad_stick, g_lt > 60 || g_rt > 60, GetTickCount64());
+    g_last_input.update(focused, g_pad_now & ~g_pad_prev, g_pad_stick, g_lt > 60 || g_rt > 60, GetTickCount64());
 
     // Vehicle state through natives.
     vise::NativeHandle veh{};
@@ -5474,8 +5528,8 @@ void VISE_CALL on_tick(void*, double dt)
     // Controls never depend on whether any HUD elements are enabled.
     if (g_cfg.wheel_mode) {
         // Ignore extra bumpers to avoid matching a longer shortcut.
-        const WORD shoulders = XINPUT_GAMEPAD_LEFT_SHOULDER | XINPUT_GAMEPAD_RIGHT_SHOULDER;
-        auto held = [&](WORD c) {
+        const uint32_t shoulders = XINPUT_GAMEPAD_LEFT_SHOULDER | XINPUT_GAMEPAD_RIGHT_SHOULDER;
+        auto held = [&](uint32_t c) {
             return c && !(playback_gate.blocked & c) && (g_pad_now & c) == c && (g_pad_now & shoulders & ~c) == 0;
         };
         const bool wheel_controls = g_cfg.wheel_volume && menu_open;
@@ -5629,7 +5683,7 @@ void VISE_CALL on_tick(void*, double dt)
                                                 g_last_station_hash == fm::kCustomHash, g_cfg.now_playing,
                                                 g_cfg.now_playing_seconds}, [] {
                 const fm::NowPlaying s = cur_engine().now_playing();
-                return s.title.empty() ? fm::CardSong{np_cut(s.text), {}} : fm::CardSong{np_cut(s.title), np_cut(s.artist)};
+                return s.title.empty() ? fm::CardSong{np_cut(s.text), {}} : fm::CardSong{np_cut(s.title), np_cut(s.artist), s.player_prompt};
             }))
             logf("card: [%s] %s%s%s (%s)", g_cur_x >= 0 ? g_extras[g_cur_x].name.c_str() : "Custom", g_np.title.c_str(),
                  g_np.artist.empty() ? "" : " - ", g_np.artist.c_str(), why);
@@ -5676,7 +5730,8 @@ void VISE_CALL on_tick(void*, double dt)
                 std::wstring song;
                 double pos = 0;
                 fm::RadioEngine& ce = cur_engine();
-                if (ce.now_song(of, song, pos) && of == ce.station_index() && song.size() == 11 &&
+                if (ce.now_song(of, song, pos) && of == ce.station_index() &&
+                    (song.size() == 11 || fm::other_site_track(narrow(song))) &&
                     song.find_first_not_of(L"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_") == std::wstring::npos)
                     youtube = narrow(song);
             }
@@ -5960,8 +6015,8 @@ void VISE_CALL on_tick(void*, double dt)
             static uint64_t s_here_ms[fm::kMaxExtraStations] = {};
             const uint64_t t = GetTickCount64();
             if (tuned_here) s_here_ms[i] = t;
-            const bool heard_here = fm::AppStation{e->media_source(e->station_index()), tuned_here}.runs(
-                fm::game_audio_custom_heard(grace, int(i) + 1), in_vehicle, t - s_here_ms[i]);
+            const bool heard_here = fm::AppStation{app, tuned_here}.runs(
+                (!app && tuned_here) || fm::game_audio_custom_heard(grace, int(i) + 1), in_vehicle, t - s_here_ms[i]);
             const bool run = g_game_sound && heard_here && clock_ok && !held;
             fm::game_feed_set_held(!clock_ok, int(i) + 1);   // paused: its voices get nothing (no snippets in a call)
             e->set_clock_running(clock_ok);
@@ -6623,7 +6678,9 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info)
         fm::spotcap_set_apple_boost_db(g_cfg.apple_music_boost);
         fm::game_feed_set_boost_db(g_cfg.music_boost);
     }
-    if (!yt_urls.empty() || has_live_streams) {
+    const bool opus_music = has_opus_music(dir + L"\\music") || has_opus_music(dir + L"\\stations");
+    if (opus_music) logf("custom-radio: Opus songs found: they play through ffmpeg (YouTube's tools)");
+    if (!yt_urls.empty() || has_live_streams || opus_music) {
         fm::yt_start(&logf, yt_config(), yt_urls, [yt_station](int i, std::vector<fm::YtTrack> t) {
             if (i < 0 || i >= (int)yt_station.size()) return;
             const int to = yt_station[i];

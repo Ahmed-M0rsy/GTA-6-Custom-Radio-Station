@@ -112,7 +112,7 @@ background:var(--text);color:#2a0a24;border-radius:12px;padding:10px 16px;overfl
 <button id="more" class="free" hidden>Show more</button>
 </div>
 <div id="links" class="view" hidden>
-<form id="add" class="view" style="padding:0;gap:12px"><h2 style="margin:0">Add a YouTube, YouTube Music or SoundCloud link</h2>
+<form id="add" class="view" style="padding:0;gap:12px"><h2 style="margin:0">Add a YouTube, SoundCloud, Bilibili or NetEase link</h2>
 <input id="url" class="field" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="2048" placeholder="Paste the link here" aria-label="Link">
 <button class="go">Add to the radio</button></form>
 <h2 style="margin:12px 0 0">Your links</h2>

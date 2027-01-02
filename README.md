@@ -47,7 +47,7 @@ With Spotify enabled in standalone wheel mode, open **Playback & volume** to cha
 
 Add songs or entire folders to `music`. Custom scans subfolders and picks up changes within a few seconds. New songs join the queue without reshuffling the tracks still to come.
 
-- **Formats:** MP3, FLAC, WAV, OGG, MP4, M4A, AAC and WMA. Windows decodes the last four. Windows N editions may need the Media Feature Pack. MP4 videos play as audio.
+- **Formats:** MP3, FLAC, WAV, OGG, Opus, MP4, M4A, AAC and WMA. Windows decodes the last four. Windows N editions may need the Media Feature Pack. MP4 videos play as audio. Opus songs play through ffmpeg, which the mod downloads with YouTube's tools when it finds one.
 - **Song names:** The wheel uses the title and artist tags when available. Otherwise it shows the filename.
 - **Remove a song:** Open **Sources → Local Files**, select a song, choose **Remove song** and confirm. The mod moves it to `removed-music` in your [radio folder](#where-your-files-live).
 - **Undo a removal:** Move the song back into `music`. Keep the original album subfolder if you want it, and avoid overwriting a song with the same name. Files deleted in Explorer don't go to `removed-music`.
@@ -81,6 +81,13 @@ SoundCloud links work like YouTube links: add them the same way (**Sources → Y
 - Reading a big set the first time can take a while: SoundCloud only lists track numbers for sets, so the mod looks up each song's name.
 - SoundCloud Go+ tracks may only play a 30-second preview, and some tracks are blocked in some countries. Private links with a secret token aren't supported.
 - Check [SoundCloud's terms](https://soundcloud.com/terms-of-use) before using this feature.
+
+### Bilibili and NetEase Cloud Music
+
+These links work like YouTube links too, in `youtube.txt` or with **Add copied link**: a Bilibili video (all its parts), a `b23.tv` link or a collection, and a NetEase Cloud Music playlist, album or song (`music.163.com/#/playlist?id=...`).
+
+- Many NetEase songs only play from mainland China, and members' songs need you signed in.
+- To sign in, export your browser's cookies as `cookies.txt` (with a cookies.txt browser add-on) and put the file in the `tools` folder. This also helps when YouTube slows down or asks you to sign in. **Keep `cookies.txt` private.**
 
 ### Live radio
 
@@ -246,6 +253,8 @@ The controller layout suits the game's **hold D-pad Left** radio wheel. Everythi
 
 The keyboard keys work without opening the wheel and fit any keyboard, including 60% ones without Pause, Home, End or Page keys. Songs and sources use GTA V's song and station keys. Repeat sits on `[`, right next to **P**. Repeat has its own button on controllers too, so it never shares R3 with play / pause. Shuffle and Custom on/off are never set by a preset: assign your own keys or buttons for them at any time. The anytime Repeat shortcuts (`pad_repeat`, `key_repeat`) are only yours with **Custom**; a preset sets them itself.
 
+**Back paddles and extra buttons** (Xbox Elite, DualSense Edge, 8BitDo L4 / R4, Share / Capture) can be bound too on runners that read controllers through SDL3, such as Larp and vodka: press them in **Change button**, or write `P1`-`P4` (or `R4`, `L4`, `PR`, `PL`) and `MISC1`-`MISC6` in the `pad_` lines. `radio.log` names each one the first time you press it.
+
 A tap changes the song when you let go, so holding never also skips. Change the hold times under **Controls → Controller - Radio wheel**; the controls box shows them, for example **Next source (hold 4s)**. Holds work in a car and on foot, with headphones or at a speaker. While a preset is set, the menu shows its bindings greyed out; choose **Custom** to change them. Shuffle and Custom on/off stay editable. See [Controls presets](SETTINGS.md#controls-presets) for details.
 
 ### Phone remote
@@ -259,7 +268,7 @@ Control the radio from your phone's browser. There is nothing to install on the 
 The page shows the song playing, and has next, previous, play / pause, seek, shuffle, repeat, volume and your music sources. It follows the same rules as the keyboard shortcuts: songs and sources change while Custom or one of your stations is what you hear. It also works while the game's window isn't in front. While the game is paused, the page waits with it.
 
 - **Songs:** The list of songs of each source, with a search. Tap a song to play it now; the rest of the list goes on after it. The button next to a song makes it play next: such songs come in the order you added them and are shown under **Playing next**. A YouTube or SoundCloud song that isn't downloaded yet takes a few seconds to start. Your own files are listed by file name. Radio streams, Spotify, Apple Music and TIDAL have no list here.
-- **Links:** Paste a YouTube, YouTube Music or SoundCloud link to add it to `youtube.txt`. Its songs are read while you play, and it becomes a source of its own. You can also remove a link, or try one that failed again.
+- **Links:** Paste a YouTube, SoundCloud, Bilibili or NetEase link to add it to `youtube.txt`. Its songs are read while you play, and it becomes a source of its own. You can also remove a link, or try one that failed again.
 - **Safety:** It is off by default and only answers devices on your home network. The PIN is in `phone-pin.txt` in your [radio folder](#where-your-files-live): put 4 to 12 digits of your own there, or delete the file for a new PIN, then restart the game. The page uses plain `http://`, so use it on a network you trust, never on public Wi-Fi, and don't forward its port on your router.
 - **The page doesn't open:** Check that both are on the same network (a guest Wi-Fi is often kept apart), and that Windows Firewall allows the game on private networks. If the setting says the port can't be used, change `phone_remote_port` in `radio.ini` and restart the game. Lines starting with `phone:` in `radio.log` tell what happened; the PIN is never written there.
 
