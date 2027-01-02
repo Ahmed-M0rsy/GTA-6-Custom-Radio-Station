@@ -191,7 +191,7 @@ const Folder* find_folder(const Folders& folders, const std::string& id)
 std::string cover_of(int kind, const YtTrack& t)
 {
     if (kind != AUXVI_YOUTUBE) return "s:" + t.id;
-    return other_site_track(t.id) ? std::string{} : "y:" + t.id;
+    return soundcloud_track(t.id) ? std::string{} : "y:" + t.id;
 }
 
 // Songs as the panel takes them; the texts live here until it has them.
@@ -267,9 +267,12 @@ bool list_songs(Job& job)
 // between two bars.
 bool youtube_cover(const std::string& id, int side, std::vector<uint8_t>& rgba)
 {
-    if (id.empty() || id.size() > 16 || id.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_") != std::string::npos)
+    const bool other = other_site_track(id);   // its picture is the one yt-dlp saved with the song (#191)
+    if (id.empty() || (!other && id.size() > 16) ||
+        id.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_") != std::string::npos)
         return false;
     const std::wstring file = g_covers_dir + L"\\" + server::widen(id) + L".jpg";
+    if (other) return GetFileAttributesW(file.c_str()) != INVALID_FILE_ATTRIBUTES && cover_square_picture(file, side, 1.0f, rgba);
     if (GetFileAttributesW(file.c_str()) == INVALID_FILE_ATTRIBUTES) {
         static uint64_t offline_until = 0;   // no answer: the other covers don't wait for the same again
         if (GetTickCount64() < offline_until) return false;
@@ -548,7 +551,7 @@ std::vector<PanelAsk> panel_tick(const PanelTick& t)
     }
     if (t.art) cover = "a:" + std::to_string(reinterpret_cast<size_t>(t.art.get()));
     else if (song.find_first_of("\\/") != std::string::npos) cover = "f:" + song;   // a file of the music folder
-    else if (!song.empty()) cover = server_songs(song) ? "s:" + song : other_site_track(song) ? std::string{} : "y:" + song;
+    else if (!song.empty()) cover = server_songs(song) ? "s:" + song : soundcloud_track(song) ? std::string{} : "y:" + song;
     else if (!t.file.empty()) cover = "f:" + utf8(t.file);
     if (const Folder* f = find_folder(folders, "local:" + utf8(folder_of(t.song)))) source = f->name;   // which folder
 

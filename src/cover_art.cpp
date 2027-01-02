@@ -225,10 +225,13 @@ void CoverArt::stop()
 // of its own: the card and the wheel showed none, #171.)
 bool CoverArt::youtube_picture(const std::string& id, std::shared_ptr<const CoverImage>& out)
 {
-    if (id.empty() || id.size() > 16 ||
+    // Bilibili / NetEase / SoundCloud songs: the picture yt-dlp saved with the song (#191), used whole.
+    const bool other = other_site_track(id);
+    if (id.empty() || (!other && id.size() > 16) ||
         id.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_") != std::string::npos)
         return false;
     const std::wstring file = covers_dir_ + L"\\" + std::wstring(id.begin(), id.end()) + L".jpg";
+    if (other && GetFileAttributesW(file.c_str()) == INVALID_FILE_ATTRIBUTES) return false;
     if (GetFileAttributesW(file.c_str()) == INVALID_FILE_ATTRIBUTES) {
         static unsigned long long offline_until = 0;   // no answer: not asked again for a while
         if (GetTickCount64() < offline_until) return false;
@@ -255,7 +258,7 @@ bool CoverArt::youtube_picture(const std::string& id, std::shared_ptr<const Cove
         }
     }
     auto img = std::make_shared<CoverImage>();
-    if (!cover_square_picture(file, kMaxSide, 0.75f, img->rgba)) return false;
+    if (!cover_square_picture(file, kMaxSide, other ? 1.0f : 0.75f, img->rgba)) return false;
     img->w = img->h = kMaxSide;
     out = std::move(img);
     return true;

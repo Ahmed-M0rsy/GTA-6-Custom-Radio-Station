@@ -5705,7 +5705,8 @@ void VISE_CALL on_tick(void*, double dt)
                 std::wstring song;
                 double pos = 0;
                 fm::RadioEngine& ce = cur_engine();
-                if (ce.now_song(of, song, pos) && of == ce.station_index() && song.size() == 11 &&
+                if (ce.now_song(of, song, pos) && of == ce.station_index() &&
+                    (song.size() == 11 || fm::other_site_track(narrow(song))) &&
                     song.find_first_not_of(L"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_") == std::wstring::npos)
                     youtube = narrow(song);
             }

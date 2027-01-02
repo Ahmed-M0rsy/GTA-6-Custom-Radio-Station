@@ -709,6 +709,20 @@ std::string bilibili_id(const Json& j)
     std::string id;
     for (char c : j.s("id"))
         if (isalnum((unsigned char)c) || c == '_') id += c;
+    // A multi-part video's flat list gives each part only as a link (.../video/BV.../?p=5), no id: the video's BV id
+    // comes from the link then (#191: every part was "bili-_p5").
+    if (id.rfind("BV", 0) != 0 && id.rfind("av", 0) != 0) {
+        id.clear();
+        for (const std::string& u : {j.s("url"), j.s("webpage_url")}) {
+            for (size_t at = u.find("BV"); at != std::string::npos && id.empty(); at = u.find("BV", at + 2)) {
+                size_t e = at + 2;
+                while (e < u.size() && isalnum((unsigned char)u[e])) ++e;
+                if (e - at == 12) id = u.substr(at, 12);
+            }
+            if (!id.empty()) break;
+        }
+        if (id.empty()) return {};
+    }
     // A flat list's part: the id may lack the part, which the link's ?p= has.
     if (id.find("_p") == std::string::npos) {
         const std::string u = j.s("url");
@@ -786,7 +800,7 @@ std::vector<YtTrack> list(const std::string& url, std::string* name = nullptr, b
             YtTrack t = track_from(e);
             // Skip deleted / private videos in playlists.
             if (other_site_track(t.id)) {
-                untitled = untitled || (soundcloud_track(t.id) && t.title.empty());
+                untitled = untitled || ((soundcloud_track(t.id) || bilibili_track(t.id)) && t.title.empty());
                 out.push_back(std::move(t));
             } else if (t.id.size() == 11 && t.title != "[Deleted video]" && t.title != "[Private video]") {
                 out.push_back(std::move(t));
@@ -797,7 +811,7 @@ std::vector<YtTrack> list(const std::string& url, std::string* name = nullptr, b
         if (!t.id.empty()) out.push_back(std::move(t));
     }
     if (untitled && !full && !g_quit) {
-        L("youtube: SoundCloud only gave track numbers for %s; reading each song's name (takes a while for a big set)",
+        L("youtube: the list only gave numbers for %s; reading each song's name (takes a while for a big one)",
           url.c_str());
         std::string full_name;
         auto named = list(url, &full_name, true);
@@ -957,8 +971,12 @@ void cacher()
         std::string out, err;
         DWORD code = 1;
         const auto t0 = GetTickCount64();
-        run(ytdlp_cmd(L"-f bestaudio/best --no-playlist --no-mtime -o " + q(g_cache + L"\\" + widen(id) + L".%(ext)s") + L" " +
-                      q(widen(yt_page_url(id)))),
+        // Bilibili / NetEase / SoundCloud songs: their picture too, into cache\covers (#191); YouTube's comes from ytimg.
+        const std::wstring picture = other_site_track(id) ? L"--write-thumbnail --convert-thumbnails jpg -o " +
+                                                                q(L"thumbnail:" + g_cache + L"\\covers\\" + widen(id) + L".%(ext)s") + L" "
+                                                          : std::wstring();
+        run(ytdlp_cmd(L"-f bestaudio/best --no-playlist --no-mtime " + picture + L"-o " + q(g_cache + L"\\" + widen(id) + L".%(ext)s") +
+                      L" " + q(widen(yt_page_url(id)))),
             out, 600000, &code, &err);
         const double secs = (GetTickCount64() - t0) / 1000.0;
         if (yt_cached(id, have)) {
