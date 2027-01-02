@@ -17,10 +17,10 @@ struct WheelHold {
     uint64_t since = 0;
 
     // chord: XInput button bits (0 = unbound). pad: buttons down now. hold_ms 0 = hold on press.
-    Gesture poll(uint16_t chord, bool has_tap, bool has_hold, uint64_t hold_ms, bool open, uint16_t pad,
+    Gesture poll(uint32_t chord, bool has_tap, bool has_hold, uint64_t hold_ms, bool open, uint32_t pad,
                  uint64_t now) {
         // Extra bumpers mean a longer shortcut, as for the other wheel bindings.
-        constexpr uint16_t shoulders = 0x0100 | 0x0200;
+        constexpr uint32_t shoulders = 0x0100 | 0x0200;
         const bool is_down = chord && (pad & chord) == chord && !(pad & shoulders & ~chord);
         Gesture g = none;
         if (!open) armed = false;

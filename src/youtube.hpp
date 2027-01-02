@@ -22,11 +22,24 @@ inline bool soundcloud_track(const std::string& id)
 {
     return id.size() > 3 && id.rfind("sc-", 0) == 0 && id.find_first_not_of("0123456789", 3) == std::string::npos;
 }
-// The page yt-dlp reads a song from: a YouTube video, or a SoundCloud track.
+// Bilibili and NetEase Cloud Music links (#191) too: a Bilibili video (part) is "bili-" + its BV id (and "_p2" for part
+// 2), a NetEase song "ne-" + its number.
+inline bool bilibili_track(const std::string& id)
+{
+    return id.size() > 5 && id.rfind("bili-", 0) == 0 &&
+           id.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_", 5) == std::string::npos;
+}
+inline bool netease_track(const std::string& id)
+{
+    return id.size() > 3 && id.rfind("ne-", 0) == 0 && id.find_first_not_of("0123456789", 3) == std::string::npos;
+}
+// A song from a site other than YouTube (no YouTube picture, no YouTube id rules).
+inline bool other_site_track(const std::string& id) { return soundcloud_track(id) || bilibili_track(id) || netease_track(id); }
+// The page yt-dlp reads a song from: a YouTube video, a SoundCloud track, a Bilibili video, a NetEase song.
 std::string yt_page_url(const std::string& id);
 
 struct YtTrack {
-    std::string id;        // YouTube video id, or "sc-" + a SoundCloud track number
+    std::string id;        // YouTube video id, "sc-" + a SoundCloud track number, "bili-" / "ne-" (see above)
     std::string title;
     std::string artist;    // channel, without " - Topic"
     double duration = 0;   // seconds, 0 = unknown

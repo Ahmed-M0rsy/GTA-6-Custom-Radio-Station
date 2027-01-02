@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cctype>
 #include <condition_variable>
 #include <cstdio>
 #include <cstring>
@@ -328,10 +329,23 @@ void note_ytdlp_error(const std::string& text)
         L("youtube: yt-dlp.exe can't unpack itself here (Wine / Proton?): switching to yt-dlp's unpacked build");
 }
 
+// cookies.txt in the tools folder (Netscape format, as browser add-ons export it): yt-dlp signs in with it, for
+// NetEase's and Bilibili's better quality and members' songs, or when YouTube slows down or asks to sign in (#191).
+std::wstring cookies_arg()
+{
+    const std::wstring file = g_tools + L"\\cookies.txt";
+    const DWORD a = GetFileAttributesW(file.c_str());
+    if (a == INVALID_FILE_ATTRIBUTES || (a & FILE_ATTRIBUTE_DIRECTORY)) return {};
+    static std::atomic<bool> told{false};
+    if (!told.exchange(true)) L("youtube: signing in with cookies.txt from the tools folder");
+    return L" --cookies " + q(file);
+}
+
 std::wstring ytdlp_cmd(const std::wstring& args)
 {
     return q(ytdlp_exe()) + L" --no-config --no-warnings --js-runtimes " +
-           q(L"deno:" + g_tools + L"\\deno.exe") + L" --ffmpeg-location " + q(g_tools) + youtube_lang_arg() + L" " + args;
+           q(L"deno:" + g_tools + L"\\deno.exe") + L" --ffmpeg-location " + q(g_tools) + youtube_lang_arg() + cookies_arg() +
+           L" " + args;
 }
 
 // ---- downloads ------------------------------------------------------------------------------
@@ -679,10 +693,68 @@ std::string soundcloud_id(const Json& j)
     return all_digits(n) ? "sc-" + n : std::string();
 }
 
+std::string lower_text(std::string s)
+{
+    for (char& c : s) c = (char)tolower((unsigned char)c);
+    return s;
+}
+
+// Bilibili and NetEase Cloud Music entries (#191): their ids, or empty when the entry isn't one of theirs.
+std::string bilibili_id(const Json& j)
+{
+    const std::string key = lower_text(j.s("ie_key").empty() ? j.s("extractor_key") : j.s("ie_key"));
+    const std::string url = j.s("url") + " " + j.s("webpage_url");
+    if (key.rfind("bilibili", 0) != 0 && url.find("bilibili.com") == std::string::npos && url.find("b23.tv") == std::string::npos)
+        return {};
+    std::string id;
+    for (char c : j.s("id"))
+        if (isalnum((unsigned char)c) || c == '_') id += c;
+    // A multi-part video's flat list gives each part only as a link (.../video/BV.../?p=5), no id: the video's BV id
+    // comes from the link then (#191: every part was "bili-_p5").
+    if (id.rfind("BV", 0) != 0 && id.rfind("av", 0) != 0) {
+        id.clear();
+        for (const std::string& u : {j.s("url"), j.s("webpage_url")}) {
+            for (size_t at = u.find("BV"); at != std::string::npos && id.empty(); at = u.find("BV", at + 2)) {
+                size_t e = at + 2;
+                while (e < u.size() && isalnum((unsigned char)u[e])) ++e;
+                if (e - at == 12) id = u.substr(at, 12);
+            }
+            if (!id.empty()) break;
+        }
+        if (id.empty()) return {};
+    }
+    // A flat list's part: the id may lack the part, which the link's ?p= has.
+    if (id.find("_p") == std::string::npos) {
+        const std::string u = j.s("url");
+        const size_t p = u.find("p=");
+        if (p != std::string::npos && (p == 0 || u[p - 1] == '?' || u[p - 1] == '&')) {
+            const std::string n = u.substr(p + 2, u.find_first_not_of("0123456789", p + 2) - (p + 2));
+            if (!n.empty() && n != "1") id += "_p" + n;
+        }
+    }
+    return id.empty() ? std::string() : "bili-" + id;
+}
+std::string netease_id(const Json& j)
+{
+    const std::string key = lower_text(j.s("ie_key").empty() ? j.s("extractor_key") : j.s("ie_key"));
+    const std::string url = j.s("url") + " " + j.s("webpage_url");
+    if (key.rfind("netease", 0) != 0 && url.find("music.163.com") == std::string::npos) return {};
+    std::string n = j.s("id");
+    if (!all_digits(n)) {
+        const std::string u = j.s("url");
+        const size_t at = u.find("id=");
+        n = at == std::string::npos ? std::string() : u.substr(at + 3, u.find_first_not_of("0123456789", at + 3) - (at + 3));
+    }
+    return all_digits(n) ? "ne-" + n : std::string();
+}
+
 YtTrack track_from(const Json& j)
 {
     YtTrack t;
-    t.id = soundcloud_entry(j) ? soundcloud_id(j) : j.s("id");
+    if (soundcloud_entry(j)) t.id = soundcloud_id(j);
+    else if (std::string b = bilibili_id(j); !b.empty()) t.id = b;
+    else if (std::string n = netease_id(j); !n.empty()) t.id = n;
+    else t.id = j.s("id");
     t.title = j.s("title");
     t.duration = j.n("duration");
     std::string a = j.s("artist");
@@ -727,8 +799,8 @@ std::vector<YtTrack> list(const std::string& url, std::string* name = nullptr, b
             if (e.kind != Json::Obj) continue;
             YtTrack t = track_from(e);
             // Skip deleted / private videos in playlists.
-            if (soundcloud_track(t.id)) {
-                untitled = untitled || t.title.empty();
+            if (other_site_track(t.id)) {
+                untitled = untitled || ((soundcloud_track(t.id) || bilibili_track(t.id)) && t.title.empty());
                 out.push_back(std::move(t));
             } else if (t.id.size() == 11 && t.title != "[Deleted video]" && t.title != "[Private video]") {
                 out.push_back(std::move(t));
@@ -739,7 +811,7 @@ std::vector<YtTrack> list(const std::string& url, std::string* name = nullptr, b
         if (!t.id.empty()) out.push_back(std::move(t));
     }
     if (untitled && !full && !g_quit) {
-        L("youtube: SoundCloud only gave track numbers for %s; reading each song's name (takes a while for a big set)",
+        L("youtube: the list only gave numbers for %s; reading each song's name (takes a while for a big one)",
           url.c_str());
         std::string full_name;
         auto named = list(url, &full_name, true);
@@ -769,7 +841,7 @@ void prune_cache()
         const auto id=n.substr(0,dot);
         const bool youtube_id=dot==11 &&
             id.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")==std::string::npos;
-        if (!youtube_id && !soundcloud_track(id)) continue;
+        if (!youtube_id && !other_site_track(id)) continue;
         const auto ext=n.substr(dot+1);
         if (ext!="webm" && ext!="m4a" && ext!="mp4" && ext!="opus" && ext!="ogg" && ext!="mp3" && ext!="aac") continue;
         const unsigned long long sz = (unsigned long long)fd.nFileSizeHigh << 32 | fd.nFileSizeLow;
@@ -899,8 +971,12 @@ void cacher()
         std::string out, err;
         DWORD code = 1;
         const auto t0 = GetTickCount64();
-        run(ytdlp_cmd(L"-f bestaudio/best --no-playlist --no-mtime -o " + q(g_cache + L"\\" + widen(id) + L".%(ext)s") + L" " +
-                      q(widen(yt_page_url(id)))),
+        // Bilibili / NetEase / SoundCloud songs: their picture too, into cache\covers (#191); YouTube's comes from ytimg.
+        const std::wstring picture = other_site_track(id) ? L"--write-thumbnail --convert-thumbnails jpg -o " +
+                                                                q(L"thumbnail:" + g_cache + L"\\covers\\" + widen(id) + L".%(ext)s") + L" "
+                                                          : std::wstring();
+        run(ytdlp_cmd(L"-f bestaudio/best --no-playlist --no-mtime " + picture + L"-o " + q(g_cache + L"\\" + widen(id) + L".%(ext)s") +
+                      L" " + q(widen(yt_page_url(id)))),
             out, 600000, &code, &err);
         const double secs = (GetTickCount64() - t0) / 1000.0;
         if (yt_cached(id, have)) {
@@ -1070,6 +1146,14 @@ bool yt_started() { return g_started; }
 std::string yt_page_url(const std::string& id)
 {
     if (soundcloud_track(id)) return "https://api.soundcloud.com/tracks/" + id.substr(3);
+    if (netease_track(id)) return "https://music.163.com/song?id=" + id.substr(3);
+    if (bilibili_track(id)) {
+        const std::string v = id.substr(5);
+        const size_t part = v.rfind("_p");
+        if (part != std::string::npos && part + 2 < v.size() && v.find_first_not_of("0123456789", part + 2) == std::string::npos)
+            return "https://www.bilibili.com/video/" + v.substr(0, part) + "?p=" + v.substr(part + 2);
+        return "https://www.bilibili.com/video/" + v;
+    }
     return "https://www.youtube.com/watch?v=" + id;
 }
 

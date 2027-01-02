@@ -34,7 +34,7 @@ struct DesktopInput {
     ListPadRepeat vertical;
     wchar_t high=0;
     bool ignoreChar=false, waitPad=false;
-    WORD collected=0;
+    uint32_t collected=0;
     LONG epoch=0;
     bool resume_pad=false;
     ULONGLONG next_grant=0;
@@ -139,7 +139,8 @@ struct DesktopInput {
         collected|=g_pad_now;
         if(!g_pad_now && collected){
             std::string result;
-            for(auto name:{"L1","R1","CREATE","OPTIONS","L3","R3","UP","DOWN","LEFT","RIGHT","CROSS","CIRCLE","SQUARE","TRIANGLE"})
+            for(auto name:{"L1","R1","CREATE","OPTIONS","L3","R3","UP","DOWN","LEFT","RIGHT","CROSS","CIRCLE","SQUARE","TRIANGLE",
+                              "P1","P2","P3","P4","MISC1","MISC2","MISC3","MISC4","MISC5","MISC6"})
                 if(collected & parse_pad(name))result+=(result.empty()?"":"+")+std::string(name);
             g_menu.captured(result);collected=0;
         }

@@ -50,9 +50,10 @@ Add songs or entire folders to music. Custom scans subfolders and picks up chang
 within a few seconds. New songs join the queue without reshuffling the tracks
 still to come.
 
-- Formats: MP3, FLAC, WAV, OGG, MP4, M4A, AAC and WMA. Windows decodes the last
-  four. Windows N editions may need the Media Feature Pack. MP4 videos play as
-  audio.
+- Formats: MP3, FLAC, WAV, OGG, Opus, MP4, M4A, AAC and WMA. Windows decodes
+  the last four. Windows N editions may need the Media Feature Pack. MP4 videos
+  play as audio. Opus songs play through ffmpeg, which the mod downloads with
+  YouTube's tools when it finds one.
 - Song names: The wheel uses the title and artist tags when available. Otherwise
   it shows the filename.
 - Remove a song: Open Sources > Local Files, select a song, choose Remove song and
@@ -110,6 +111,15 @@ YouTube Links > Add copied link) or put them in youtube.txt. A track, a set
 Reading a big set the first time can take a while. Go+ tracks may only play a
 30-second preview, and private links with a secret token aren't supported. See
 https://soundcloud.com/terms-of-use
+
+Bilibili and NetEase Cloud Music
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+These links work like YouTube links too: a Bilibili video (all its parts), a
+b23.tv link or a collection, and a NetEase Cloud Music playlist, album or song.
+Many NetEase songs only play from mainland China. To sign in (members' songs,
+better quality, or when YouTube asks you to sign in), export your browser's
+cookies as cookies.txt and put it in the tools folder. Keep cookies.txt private.
 
 Live radio streams
 ~~~~~~~~~~~~~~~~~~
@@ -355,8 +365,8 @@ setting's help on your phone and type the PIN. If Windows asks, allow the game
 on private networks only. The PIN is in phone-pin.txt in the radio folder: put 4
 to 12 digits of your own there, or delete the file for a new one, then restart.
 Songs lists each source's songs, with a search: tap one to play it now, or the
-button next to it to play it next. Links adds and removes YouTube, YouTube Music
-and SoundCloud links. Radio streams and music apps have no song list there.
+button next to it to play it next. Links adds and removes YouTube, SoundCloud,
+Bilibili and NetEase links. Radio streams and music apps have no song list there.
 Songs also show their genre and tempo (BPM), and can be filtered by both. The
 tempo is worked out on your PC. YouTube tells no genre: turn on Controls > Look
 up genres to have them looked up (sends title and artist to Apple's iTunes Search).

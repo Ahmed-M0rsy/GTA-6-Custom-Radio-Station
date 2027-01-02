@@ -1311,8 +1311,10 @@ fn after_providers(settings: u32, provider: Option<u32>) -> u32 {
 #[cfg(not(test))]
 unsafe extern "C" {
     fn cr_vise_route(entry: *const u8) -> usize;
+    fn cr_entry_owner(name: *const std::ffi::c_char, entry: *const u8, expected: *const u8, len: usize);
     fn cr_vise_owns(at: usize) -> bool;
     fn cr_native_relay(at: usize) -> bool;
+    fn cr_runner_slot(to: usize, name: *mut u8, cap: usize) -> bool;
 }
 /// VISE 1.2 and newer detour the Settings screen's tabs, rows and update for their native Settings Pages. A function
 /// whose entry is VISE's jump is chained: the radio's detour goes in front, and both pass the call on untouched
@@ -1337,6 +1339,35 @@ fn native_relay(at: usize) -> bool {
     {
         let _ = at;
         false
+    }
+}
+/// Names in radio.log who changed a function the settings page needs.
+fn report_owner(name: &str, entry: usize, expected: &[u8]) {
+    #[cfg(not(test))]
+    if let Ok(name) = std::ffi::CString::new(name) {
+        // SAFETY: `entry` is code of the mapped executable, as long as `expected`.
+        unsafe { cr_entry_owner(name.as_ptr(), entry as *const u8, expected.as_ptr(), expected.len()) }
+    }
+    #[cfg(test)]
+    let _ = (name, entry, expected);
+}
+/// Whether a pause-menu slot that doesn't hold the game's function leads into the runner's own native code (#196), and
+/// that module's name.
+fn runner_slot(to: usize) -> Option<String> {
+    #[cfg(not(test))]
+    {
+        let mut name = [0u8; 260];
+        // SAFETY: the verifier checks the address and writes at most `name.len()` bytes.
+        if unsafe { cr_runner_slot(to, name.as_mut_ptr(), name.len()) } {
+            let n = name.iter().position(|&b| b == 0).unwrap_or(name.len());
+            return Some(String::from_utf8_lossy(&name[..n]).into_owned());
+        }
+        None
+    }
+    #[cfg(test)]
+    {
+        let _ = to;
+        None
     }
 }
 fn verified_route(entry: &[u8]) -> usize {
@@ -1440,16 +1471,26 @@ pub fn install(base: usize, have_dictionary: bool, use_api: bool) {
         crate::log("sidebar: landing setup in use; leaving focus to VISE");
         &slots[..0]
     };
-    for &(name, slot, expected, _, _) in slots {
+    // What each slot calls on to: the game's function, or the runner's native one (#196).
+    let mut calls_on = [0usize; 3];
+    for (i, &(name, slot, expected, _, _)) in slots.iter().enumerate() {
         // SAFETY: the slot lies inside the mapped executable.
         let v = unsafe { crate::host::read_slot(base + slot as usize) };
-        if v != base + expected {
-            SHARED_UI.store(true, Ordering::Release);
-            crate::log(&format!(
-                "pause entries: {name} slot holds {v:#x}, not the expected function; nothing installed"
-            ));
-            return;
+        calls_on[i] = v;
+        if v == base + expected {
+            continue;
         }
+        if let Some(module) = runner_slot(v) {
+            crate::log(&format!(
+                "pause entries: {name} slot leads to the runner's native code ({module}); taking it and calling on to it"
+            ));
+            continue;
+        }
+        SHARED_UI.store(true, Ordering::Release);
+        crate::log(&format!(
+            "pause entries: {name} slot holds {v:#x}, not the expected function; nothing installed"
+        ));
+        return;
     }
     use crate::native_screen as ns;
     let screen_detours: [(&str, usize, &[u8], usize, &AtomicUsize); 4] = [
@@ -1523,6 +1564,7 @@ pub fn install(base: usize, have_dictionary: bool, use_api: bool) {
                 crate::log(&format!(
                     "pause entries: {name} entry bytes differ; nothing installed"
                 ));
+                report_owner(name, base + rva, expected);
                 return;
             }
         }
@@ -1600,8 +1642,9 @@ pub fn install(base: usize, have_dictionary: bool, use_api: bool) {
     }
     VIA_VISE.store(via_vise.is_some(), Ordering::Release);
     let mut swapped: Vec<(u32, usize)> = Vec::new();
-    for &(name, slot, expected, hook, orig) in slots {
-        orig.store(base + expected, Ordering::Release);
+    for (i, &(name, slot, _, hook, orig)) in slots.iter().enumerate() {
+        let previous = calls_on[i];
+        orig.store(previous, Ordering::Release);
         // SAFETY: verified UI slot and target above.
         if let Err(e) = unsafe { crate::host::write_slot(base + slot as usize, hook) } {
             crate::log(&format!("pause entries: failed to hook {name}: {e}"));
@@ -1615,7 +1658,7 @@ pub fn install(base: usize, have_dictionary: bool, use_api: bool) {
             }
             return;
         }
-        swapped.push((slot, base + expected));
+        swapped.push((slot, previous));
     }
     crate::READY.store(true, Ordering::Release);
 }
